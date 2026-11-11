@@ -1,4 +1,4 @@
-This is pdfTeX, Version 3.141592653-2.6-1.40.28 (MiKTeX 25.12) (preloaded format=pdflatex 2026.4.28)  13 OCT 2026 17:22
+This is pdfTeX, Version 3.141592653-2.6-1.40.28 (MiKTeX 25.12) (preloaded format=pdflatex 2026.4.28)  11 NOV 2026 23:56
 entering extended mode
  restricted \write18 enabled.
  file:line:error style messages enabled.
@@ -929,7 +929,7 @@ Package pdftex.def Info: Appendix.pdf , page1 used on input line 70.
  [23
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=184, page=2, 614.295pt x 794.97pt>
+<Appendix.pdf, id=179, page=2, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 2>
 Package pdftex.def Info: Appendix.pdf , page2 used on input line 70.
@@ -945,7 +945,7 @@ Package pdftex.def Info: Appendix.pdf , page2 used on input line 70.
  [24
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=188, page=3, 614.295pt x 794.97pt>
+<Appendix.pdf, id=183, page=3, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 3>
 Package pdftex.def Info: Appendix.pdf , page3 used on input line 70.
@@ -1041,7 +1041,7 @@ Package pdftex.def Info: Appendix.pdf , page8 used on input line 70.
  [30
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=214, page=9, 614.295pt x 794.97pt>
+<Appendix.pdf, id=213, page=9, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 9>
 Package pdftex.def Info: Appendix.pdf , page9 used on input line 70.
@@ -1057,7 +1057,7 @@ Package pdftex.def Info: Appendix.pdf , page9 used on input line 70.
  [31
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=218, page=10, 614.295pt x 794.97pt>
+<Appendix.pdf, id=217, page=10, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 10>
 Package pdftex.def Info: Appendix.pdf , page10 used on input line 70.
@@ -1073,7 +1073,7 @@ Package pdftex.def Info: Appendix.pdf , page10 used on input line 70.
  [32
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=231, page=12, 614.295pt x 794.97pt>
+<Appendix.pdf, id=225, page=12, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 12>
 Package pdftex.def Info: Appendix.pdf , page12 used on input line 70.
@@ -1089,7 +1089,7 @@ Package pdftex.def Info: Appendix.pdf , page12 used on input line 70.
  [33
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=265, page=13, 614.295pt x 794.97pt>
+<Appendix.pdf, id=254, page=13, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 13>
 Package pdftex.def Info: Appendix.pdf , page13 used on input line 70.
@@ -1105,7 +1105,7 @@ Package pdftex.def Info: Appendix.pdf , page13 used on input line 70.
  [34
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=270, page=14, 614.295pt x 794.97pt>
+<Appendix.pdf, id=263, page=14, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 14>
 Package pdftex.def Info: Appendix.pdf , page14 used on input line 70.
@@ -1121,7 +1121,7 @@ Package pdftex.def Info: Appendix.pdf , page14 used on input line 70.
  [35
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=276, page=15, 614.295pt x 794.97pt>
+<Appendix.pdf, id=269, page=15, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 15>
 Package pdftex.def Info: Appendix.pdf , page15 used on input line 70.
@@ -1137,7 +1137,7 @@ Package pdftex.def Info: Appendix.pdf , page15 used on input line 70.
  [36
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=281, page=16, 614.295pt x 794.97pt>
+<Appendix.pdf, id=274, page=16, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 16>
 Package pdftex.def Info: Appendix.pdf , page16 used on input line 70.
@@ -1153,7 +1153,7 @@ Package pdftex.def Info: Appendix.pdf , page16 used on input line 70.
  [37
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=286, page=17, 614.295pt x 794.97pt>
+<Appendix.pdf, id=279, page=17, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 17>
 Package pdftex.def Info: Appendix.pdf , page17 used on input line 70.
@@ -1169,7 +1169,7 @@ Package pdftex.def Info: Appendix.pdf , page17 used on input line 70.
  [38
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=292, page=18, 614.295pt x 794.97pt>
+<Appendix.pdf, id=284, page=18, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 18>
 Package pdftex.def Info: Appendix.pdf , page18 used on input line 70.
@@ -1185,7 +1185,7 @@ Package pdftex.def Info: Appendix.pdf , page18 used on input line 70.
  [39
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=298, page=19, 614.295pt x 794.97pt>
+<Appendix.pdf, id=290, page=19, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 19>
 Package pdftex.def Info: Appendix.pdf , page19 used on input line 70.
@@ -1201,7 +1201,7 @@ Package pdftex.def Info: Appendix.pdf , page19 used on input line 70.
  [40
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=303, page=20, 614.295pt x 794.97pt>
+<Appendix.pdf, id=296, page=20, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 20>
 Package pdftex.def Info: Appendix.pdf , page20 used on input line 70.
@@ -1217,7 +1217,7 @@ Package pdftex.def Info: Appendix.pdf , page20 used on input line 70.
  [41
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=308, page=21, 614.295pt x 794.97pt>
+<Appendix.pdf, id=302, page=21, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 21>
 Package pdftex.def Info: Appendix.pdf , page21 used on input line 70.
@@ -1233,7 +1233,7 @@ Package pdftex.def Info: Appendix.pdf , page21 used on input line 70.
  [42
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=317, page=22, 614.295pt x 794.97pt>
+<Appendix.pdf, id=306, page=22, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 22>
 Package pdftex.def Info: Appendix.pdf , page22 used on input line 70.
@@ -1249,7 +1249,7 @@ Package pdftex.def Info: Appendix.pdf , page22 used on input line 70.
  [43
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=321, page=23, 614.295pt x 794.97pt>
+<Appendix.pdf, id=315, page=23, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 23>
 Package pdftex.def Info: Appendix.pdf , page23 used on input line 70.
@@ -1265,7 +1265,7 @@ Package pdftex.def Info: Appendix.pdf , page23 used on input line 70.
  [44
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=330, page=24, 614.295pt x 794.97pt>
+<Appendix.pdf, id=319, page=24, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 24>
 Package pdftex.def Info: Appendix.pdf , page24 used on input line 70.
@@ -1281,7 +1281,7 @@ Package pdftex.def Info: Appendix.pdf , page24 used on input line 70.
  [45
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=341, page=25, 614.295pt x 794.97pt>
+<Appendix.pdf, id=328, page=25, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 25>
 Package pdftex.def Info: Appendix.pdf , page25 used on input line 70.
@@ -1297,7 +1297,7 @@ Package pdftex.def Info: Appendix.pdf , page25 used on input line 70.
  [46
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=345, page=26, 614.295pt x 794.97pt>
+<Appendix.pdf, id=339, page=26, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 26>
 Package pdftex.def Info: Appendix.pdf , page26 used on input line 70.
@@ -1313,7 +1313,7 @@ Package pdftex.def Info: Appendix.pdf , page26 used on input line 70.
  [47
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=352, page=27, 614.295pt x 794.97pt>
+<Appendix.pdf, id=344, page=27, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 27>
 Package pdftex.def Info: Appendix.pdf , page27 used on input line 70.
@@ -1329,7 +1329,7 @@ Package pdftex.def Info: Appendix.pdf , page27 used on input line 70.
  [48
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=356, page=28, 614.295pt x 794.97pt>
+<Appendix.pdf, id=350, page=28, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 28>
 Package pdftex.def Info: Appendix.pdf , page28 used on input line 70.
@@ -1345,7 +1345,7 @@ Package pdftex.def Info: Appendix.pdf , page28 used on input line 70.
  [49
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=362, page=29, 614.295pt x 794.97pt>
+<Appendix.pdf, id=354, page=29, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 29>
 Package pdftex.def Info: Appendix.pdf , page29 used on input line 70.
@@ -1361,7 +1361,7 @@ Package pdftex.def Info: Appendix.pdf , page29 used on input line 70.
  [50
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=368, page=30, 614.295pt x 794.97pt>
+<Appendix.pdf, id=360, page=30, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 30>
 Package pdftex.def Info: Appendix.pdf , page30 used on input line 70.
@@ -1377,7 +1377,7 @@ Package pdftex.def Info: Appendix.pdf , page30 used on input line 70.
  [51
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=373, page=31, 614.295pt x 794.97pt>
+<Appendix.pdf, id=366, page=31, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 31>
 Package pdftex.def Info: Appendix.pdf , page31 used on input line 70.
@@ -1393,7 +1393,7 @@ Package pdftex.def Info: Appendix.pdf , page31 used on input line 70.
  [52
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=378, page=32, 614.295pt x 794.97pt>
+<Appendix.pdf, id=371, page=32, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 32>
 Package pdftex.def Info: Appendix.pdf , page32 used on input line 70.
@@ -1409,7 +1409,7 @@ Package pdftex.def Info: Appendix.pdf , page32 used on input line 70.
  [53
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=384, page=33, 614.295pt x 794.97pt>
+<Appendix.pdf, id=377, page=33, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 33>
 Package pdftex.def Info: Appendix.pdf , page33 used on input line 70.
@@ -1425,7 +1425,7 @@ Package pdftex.def Info: Appendix.pdf , page33 used on input line 70.
  [54
 
  <./Appendix.pdf>]
-<Appendix.pdf, id=389, page=34, 614.295pt x 794.97pt>
+<Appendix.pdf, id=382, page=34, 614.295pt x 794.97pt>
 File: Appendix.pdf Graphic file (type pdf)
 <use Appendix.pdf, page 34>
 Package pdftex.def Info: Appendix.pdf , page34 used on input line 70.
@@ -1439,6 +1439,22 @@ File: Appendix.pdf Graphic file (type pdf)
 Package pdftex.def Info: Appendix.pdf , page34 used on input line 70.
 (pdftex.def)             Requested size: 614.58406pt x 795.3441pt.
  [55
+
+ <./Appendix.pdf>]
+<Appendix.pdf, id=387, page=35, 614.295pt x 794.97pt>
+File: Appendix.pdf Graphic file (type pdf)
+<use Appendix.pdf, page 35>
+Package pdftex.def Info: Appendix.pdf , page35 used on input line 70.
+(pdftex.def)             Requested size: 614.58406pt x 795.3441pt.
+File: Appendix.pdf Graphic file (type pdf)
+<use Appendix.pdf, page 35>
+Package pdftex.def Info: Appendix.pdf , page35 used on input line 70.
+(pdftex.def)             Requested size: 614.58406pt x 795.3441pt.
+File: Appendix.pdf Graphic file (type pdf)
+<use Appendix.pdf, page 35>
+Package pdftex.def Info: Appendix.pdf , page35 used on input line 70.
+(pdftex.def)             Requested size: 614.58406pt x 795.3441pt.
+ [56
 
  <./Appendix.pdf>]
 
@@ -1459,17 +1475,17 @@ L3 programming layer <2025-12-24>
  ***********
  ) 
 Here is how much of TeX's memory you used:
- 10073 strings out of 467871
- 175322 string characters out of 5418376
+ 10076 strings out of 467871
+ 175413 string characters out of 5418376
  598074 words of memory out of 5000000
- 38775 multiletter control sequences out of 15000+600000
+ 38778 multiletter control sequences out of 15000+600000
  668378 words of font info for 124 fonts, out of 8000000 for 9000
  1141 hyphenation exceptions out of 8191
  69i,17n,117p,1535b,555s stack positions out of 10000i,1000n,20000p,200000b,200000s
  <C:\Users\parra\AppData\Local\MiKTeX\fonts/pk/ljfour/jknappen/ec/dpi600\tcrm1000.pk><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmex10.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmmi10.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmmi7.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr10.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr7.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmr8.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy10.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy7.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/public/amsfonts/cm/cmsy8.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/urw/times/utmb8a.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/urw/times/utmbi8a.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/urw/times/utmr8a.pfb><C:/Users/parra/AppData/Local/Programs/MiKTeX/fonts/type1/urw/times/utmri8a.pfb>
-Output written on TimTissis.pdf (57 pages, 6984970 bytes).
+Output written on TimTissis.pdf (58 pages, 6947579 bytes).
 PDF statistics:
- 455 PDF objects out of 1000 (max. 8388607)
+ 453 PDF objects out of 1000 (max. 8388607)
  0 named destinations out of 1000 (max. 500000)
- 326 words of extra memory for PDF output out of 10000 (max. 10000000)
+ 331 words of extra memory for PDF output out of 10000 (max. 10000000)
 
