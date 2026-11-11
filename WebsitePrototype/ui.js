@@ -73,12 +73,12 @@ export function renderDashboard() {
             </div>
             <div class="metric-stack">
                 <div class="metric-box">
-                    <div class="metric-label">Water Level</div>
+                    <div class="metric-label">Water Level ${pen.refilling ? '<span class="refill-mini-tag">💧 Refilling</span>' : ''}</div>
                     <div class="metric-row">
                         <div class="metric-value">${pen.waterLevel}<span class="metric-unit">%</span></div>
-                        <div class="metric-delta">${pen.waterLevel >= pen.refillThreshold ? "OK" : "Low"}</div>
+                        <div class="metric-delta">${pen.refilling ? 'Refilling' : (pen.waterLevel >= pen.refillThreshold ? 'OK' : 'Low')}</div>
                     </div>
-                    <div class="progress-track"><div class="progress-fill ${waterFill}" style="width:${pen.waterLevel}%"></div></div>
+                    <div class="progress-track"><div class="progress-fill ${pen.refilling ? 'refilling' : waterFill}" style="width:${pen.waterLevel}%"></div></div>
                 </div>
                 <div class="metric-box">
                     <div class="metric-label">Feed Remaining</div>
@@ -123,9 +123,10 @@ export function showScreen(screenId, penId = null) {
 }
 
 export function openModal(modalId) {
-    if (modalId === "feed-modal")     loadFeedSettingsData(state.currentPen);
-    if (modalId === "override-modal") loadOverrideScreen(state.currentPen);
-    if (modalId === "water-modal")    loadWaterSettingsData(state.currentPen);
+    if (modalId === "feed-modal")      loadFeedSettingsData(state.currentPen);
+    if (modalId === "override-modal")  loadOverrideScreen(state.currentPen);
+    if (modalId === "water-modal")     loadWaterSettingsData(state.currentPen);
+    if (modalId === "caretaker-modal") loadCaretakerData();
     const modal = document.getElementById(modalId);
     if (modal) modal.classList.add("open");
 }
@@ -161,11 +162,17 @@ export function updateLivePenControl(penId) {
     const fill        = document.getElementById("water-bar-fill");
     const liters      = ((pen.waterLevel / 100) * CONFIG.MAX_WATER_L).toFixed(2);
 
-    if (gaugeText)  gaugeText.textContent  = `${pen.waterLevel}%`;
+    if (gaugeText) {
+        if (pen.refilling) {
+            gaugeText.innerHTML = `${pen.waterLevel}% <span class="refill-live-pill">💧 Refilling</span>`;
+        } else {
+            gaugeText.textContent = `${pen.waterLevel}%`;
+        }
+    }
     if (litersText) litersText.textContent = `${liters} / ${CONFIG.MAX_WATER_L.toFixed(2)} L`;
     if (fill) {
         fill.style.width = `${pen.waterLevel}%`;
-        fill.className   = "progress-fill " + (pen.waterLevel < 30 ? "critical" : pen.waterLevel < 45 ? "warning" : "");
+        fill.className   = "progress-fill " + (pen.refilling ? "refilling" : (pen.waterLevel < 30 ? "critical" : pen.waterLevel < 45 ? "warning" : ""));
     }
 
     // Refill threshold display
@@ -403,19 +410,124 @@ export function confirmDispatch(type) {
     } else {
         showToast(`Refilling trough to full (${CONFIG.MAX_WATER_L.toFixed(1)} L) — ${penName}`);
         if (pen) {
+            pen.refilling = true;
             if (pen.alerts) {
                 pen.alerts.unshift({
                     time: currentTimeStr(),
                     type: "status",
-                    text: `Manual override: trough refilled to full (${CONFIG.MAX_WATER_L.toFixed(1)} L)`
+                    text: `Manual override: trough water refill initiated (${CONFIG.MAX_WATER_L.toFixed(1)} L)`
                 });
             }
-            pen.waterLevel = 100;
         }
         if (window.sendHardwareCommand) {
             window.sendHardwareCommand('REFILL');
         }
     }
     closeModal("override-modal");
-    setTimeout(() => loadPenControlData(state.currentPen), 400);
+    updateLivePenControl(state.currentPen);
+    setTimeout(() => loadPenControlData(state.currentPen), 200);
+}
+
+/* ════ Caretaker Phone Settings & Live Test SMS ════ */
+export function loadCaretakerData() {
+    fetch('/api/settings/caretaker')
+        .then(res => res.json())
+        .then(data => {
+            const input = document.getElementById('caretaker-phone-input');
+            const status = document.getElementById('caretaker-carrier-status');
+            const headerBtn = document.getElementById('caretaker-btn-label');
+            if (input && data.phone) {
+                input.value = data.phone;
+            }
+            if (status && data.carrier) {
+                status.textContent = data.carrier;
+            }
+            if (headerBtn && data.phone) {
+                headerBtn.textContent = `Alert: ${data.phone}`;
+            }
+        })
+        .catch(err => console.error("Error loading caretaker phone:", err));
+}
+
+export function saveCaretakerPhone() {
+    const input = document.getElementById('caretaker-phone-input');
+    if (!input) return;
+    let phone = input.value.trim().replace(/\s+/g, '').replace(/-/g, '');
+    if (!phone) {
+        showToast("Please enter a valid phone number");
+        return;
+    }
+    // Auto format 09... or 639... to +639...
+    if (phone.startsWith("09") && phone.length === 11) {
+        phone = "+63" + phone.substring(1);
+    } else if (!phone.startsWith("+") && phone.startsWith("63")) {
+        phone = "+" + phone;
+    }
+    input.value = phone;
+
+    showToast("Syncing caretaker phone with Gateway...");
+    fetch('/api/settings/caretaker', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: phone })
+    })
+    .then(res => res.json())
+    .then(data => {
+        showToast(`Caretaker phone saved & synced to Gateway (${data.phone})`);
+        closeModal('caretaker-modal');
+        const headerBtn = document.getElementById('caretaker-btn-label');
+        if (headerBtn) headerBtn.textContent = `Alert: ${data.phone}`;
+    })
+    .catch(err => {
+        showToast("Error saving caretaker phone");
+        console.error(err);
+    });
+}
+
+export function sendTestSms() {
+    const input = document.getElementById('caretaker-phone-input');
+    let phone = input ? input.value.trim().replace(/\s+/g, '').replace(/-/g, '') : "";
+    if (phone.startsWith("09") && phone.length === 11) {
+        phone = "+63" + phone.substring(1);
+        if (input) input.value = phone;
+    } else if (!phone.startsWith("+") && phone.startsWith("63")) {
+        phone = "+" + phone;
+        if (input) input.value = phone;
+    }
+
+    const btn = document.getElementById('btn-send-test-sms');
+    const label = document.getElementById('btn-test-sms-label');
+    const icon = document.getElementById('btn-test-sms-icon');
+
+    if (btn) btn.disabled = true;
+    if (label) label.textContent = "Transmitting Alert over LoRa...";
+    if (icon) icon.textContent = "⏳";
+
+    showToast(`Dispatching test alert via 433 MHz LoRa${phone ? ' to ' + phone : ''}...`);
+
+    fetch('/api/alerts/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: phone })
+    })
+    .then(res => res.json())
+    .then(data => {
+        const dest = data.phone || phone || "Gateway";
+        showToast(`Test alert transmitted over 433 MHz LoRa to ${dest}! Check your phone.`);
+        const headerBtn = document.getElementById('caretaker-btn-label');
+        if (headerBtn && (data.phone || phone)) {
+            headerBtn.textContent = `Alert: ${data.phone || phone}`;
+        }
+    })
+    .catch(err => {
+        showToast("Error triggering test SMS");
+        console.error(err);
+    })
+    .finally(() => {
+        setTimeout(() => {
+            if (btn) btn.disabled = false;
+            if (label) label.textContent = "Send Live Test SMS Now";
+            if (icon) icon.textContent = "📤";
+        }, 1500);
+    });
 }

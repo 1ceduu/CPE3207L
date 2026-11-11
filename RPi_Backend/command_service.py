@@ -54,9 +54,18 @@ def _check_schedules():
             sched_hour = sched['time_hour']
             sched_minute = sched['time_minute']
             amount_kg = sched['amount_kg']
-            
+            per = str(sched.get('time_period', '')).upper().strip()
+
+            # Convert 12h to 24h if period is specified
+            if per == 'PM':
+                h24 = 12 if sched_hour == 12 else sched_hour + 12
+            elif per == 'AM':
+                h24 = 0 if sched_hour == 12 else sched_hour
+            else:
+                h24 = sched_hour
+
             # Check if within 1-minute window
-            if sched_hour == current_hour and sched_minute == current_minute:
+            if h24 == current_hour and sched_minute == current_minute:
                 key = (pen_id, label)
                 with _state_lock:
                     if key not in _fired_today or _fired_today[key] != current_date:
@@ -95,29 +104,37 @@ def dispatch_feed(pen_id, target_kg, trigger_type='scheduled'):
 def dispatch_water_refill(pen_id):
     """
     Start water refill and begin monitoring.
-    Opens the water valve and starts a timeout timer.
+    Opens the water valve and starts progress tracking with dynamic timeout.
     """
     import poller # Lazy import to avoid circular dependency
     
     pen_config = database.get_pen_config(pen_id)
     target_pct = pen_config['water_refill_threshold'] if pen_config else config.DEFAULT_REFILL_THRESHOLD
     
+    # Read initial water level for progress tracking
+    latest = poller.get_latest(pen_id)
+    initial_pct = float(latest.get('water_pct', 0.0)) if latest else 0.0
+
     # Open water valve
     poller.write_actuator_register(config.ACT_REG_WATER_VALVE, 1)
     
+    now = time.time()
     with _state_lock:
         _active_refills[pen_id] = {
-            'start_time': time.time(),
+            'start_time': now,
+            'last_progress_time': now,
+            'last_water_pct': initial_pct,
             'target_pct': target_pct
         }
         
-    logger.info(f"Dispatched water refill for Pen {pen_id}. Target: {target_pct}%")
+    logger.info(f"Dispatched water refill for Pen {pen_id}. Initial: {initial_pct:.1f}%, Target: {target_pct}%")
 
 
 def _monitor_refills():
     """
     Monitor ongoing water refills.
-    Close valves if target threshold reached or timeout exceeded.
+    Closes valves if target threshold reached, or if no significant water level rise occurs
+    within WATER_REFILL_TIMEOUT_S (stall detection). Whenever significant rise occurs, the timeout restarts.
     """
     import poller # Lazy import to avoid circular dependency
     
@@ -132,31 +149,45 @@ def _monitor_refills():
                 continue
             refill_info = _active_refills[pen_id]
             
-        elapsed = current_time - refill_info['start_time']
-        
-        # Check timeout first
-        if elapsed >= config.WATER_REFILL_TIMEOUT_S:
-            poller.write_actuator_register(config.ACT_REG_WATER_VALVE, 0)
-            logger.error(f"Water refill timeout for Pen {pen_id} ({config.WATER_REFILL_TIMEOUT_S}s). Closing valve.")
-            database.log_alert(
-                pen_id=pen_id,
-                alert_type="WATER_TIMEOUT",
-                severity="CRITICAL",
-                message=f"Water refill timed out after {config.WATER_REFILL_TIMEOUT_S}s."
-            )
-            with _state_lock:
-                del _active_refills[pen_id]
-            continue
-            
         # Get latest telemetry
         latest_data = poller.get_latest(pen_id)
         if latest_data:
-            water_pct = latest_data.get('water_pct', 0)
+            water_pct = float(latest_data.get('water_pct', 0.0))
+            
+            # Check for SIGNIFICANT WATER LEVEL RISE (Progress detected!)
+            gain = water_pct - refill_info.get('last_water_pct', 0.0)
+            sig_delta = getattr(config, 'SIGNIFICANT_WATER_DELTA_PCT', 1.5)
+            if gain >= sig_delta:
+                refill_info['last_progress_time'] = current_time
+                refill_info['last_water_pct'] = water_pct
+                logger.info(f"Water refill progress for Pen {pen_id}: rose +{gain:.1f}% to {water_pct:.1f}%. Timeout timer restarted.")
+
+            # Stop condition: Target threshold reached
             if water_pct >= refill_info['target_pct']:
                 poller.write_actuator_register(config.ACT_REG_WATER_VALVE, 0)
                 logger.info(f"Water refill complete for Pen {pen_id}. Reached {water_pct}%.")
                 with _state_lock:
-                    del _active_refills[pen_id]
+                    _active_refills.pop(pen_id, None)
+                continue
+
+        # Inactivity / Stall Timeout Check:
+        # Only triggers if NO significant water level rise has been detected for WATER_REFILL_TIMEOUT_S
+        stall_timeout = getattr(config, 'WATER_REFILL_TIMEOUT_S', 45)
+        last_progress = refill_info.get('last_progress_time', refill_info['start_time'])
+        elapsed_stalled = current_time - last_progress
+        
+        if elapsed_stalled >= stall_timeout:
+            poller.write_actuator_register(config.ACT_REG_WATER_VALVE, 0)
+            logger.error(f"Water refill stall timeout for Pen {pen_id}: no water level rise for {stall_timeout}s. Closing valve.")
+            database.log_alert(
+                pen_id=pen_id,
+                alert_type="WATER_TIMEOUT",
+                severity="CRITICAL",
+                message=f"Water refill timed out: no water level rise detected for {stall_timeout}s. Valve closed for safety."
+            )
+            with _state_lock:
+                _active_refills.pop(pen_id, None)
+            continue
 
 
 def dispatch_manual_override(pen_id, override_type, amount=None):

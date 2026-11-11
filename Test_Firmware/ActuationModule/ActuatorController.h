@@ -35,7 +35,7 @@
 
 // Calibration and Constraint Defaults
 #define DEFAULT_STEPS_PER_GRAM         80.0f  // Adjust based on auger physical testing
-#define DEFAULT_MAX_SOLENOID_ON_MS     10000U // 10s thermal safety limit for push-pull coil
+#define DEFAULT_MAX_SOLENOID_ON_MS     20000U // 20s thermal safety limit for push-pull coil
 #define DEFAULT_CRUISE_RPM             60L    // Stepper cruise speed in RPM
 #define DEFAULT_START_RPM              8L     // Stepper starting speed for trapezoidal ramp
 #define DEFAULT_MICROSTEP              1      // 1, 2, 4, 8, 16, or 32 microsteps

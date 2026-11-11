@@ -17,11 +17,15 @@ Features:
 
 import os
 import sys
+import glob
 import json
 import time
+import struct
 import sqlite3
+import subprocess
 import threading
 import webbrowser
+from datetime import datetime
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import serial
 import serial.tools.list_ports
@@ -91,12 +95,32 @@ def init_db():
             actual_value  REAL,
             timestamp     TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
         );
+
+        CREATE TABLE IF NOT EXISTS feeding_events (
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            pen_id        INTEGER NOT NULL,
+            target_kg     REAL NOT NULL,
+            actual_kg     REAL,
+            trigger_type  TEXT NOT NULL DEFAULT 'scheduled',
+            timestamp     TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+        );
+
+        CREATE TABLE IF NOT EXISTS system_config (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
         """)
 
         # Ensure Pen 1 default configuration exists
         conn.execute("""
             INSERT OR IGNORE INTO pen_config (pen_id, name, water_refill_threshold, is_connected)
             VALUES (1, 'Pen 01', 45, 0)
+        """)
+
+        # Seed default caretaker phone number if empty
+        conn.execute("""
+            INSERT OR IGNORE INTO system_config (key, value)
+            VALUES ('caretaker_phone', '+639063948224')
         """)
 
         # Seed default feeding schedules for Pen 1 if empty
@@ -202,18 +226,264 @@ def get_or_create_pen_state(pen_id):
     return pen_state
 
 
-def add_alert_to_pen(pen_id, alert_type, text):
-    """Adds an alert to in-memory state and persists to SQLite."""
+# ─────────────────────────────────────────────────────────────────────────────
+# 433 MHz LoRa-SMS Alert Transmitter (Ra-02 / SX1278 on Raspberry Pi SPI0)
+# ─────────────────────────────────────────────────────────────────────────────
+
+LORA_PIN_RST       = 25
+MIN_LORA_TX_GAP_S  = 6.0
+ALERT_COOLDOWN_S   = 300.0  # 5-minute cooldown per (pen_id, category) unless escalated
+
+_lora_tx_instance  = None
+_lora_tx_lock      = threading.Lock()
+_last_lora_tx_time = 0.0
+_alert_cooldowns   = {}     # (pen_id, category) -> (last_ts, last_severity_code)
+
+
+class EmbeddedSX1278Tx:
+    """SPI0 driver for Ra-02 (SX1278) @ 433.0 MHz, SF7, BW 125kHz, SyncWord 0x12."""
+    def __init__(self, bus=0, device=0):
+        import spidev
+        try:
+            subprocess.run(["pinctrl", "set", str(LORA_PIN_RST), "op", "dl"],
+                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(0.05)
+            subprocess.run(["pinctrl", "set", str(LORA_PIN_RST), "op", "dh"],
+                           check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            time.sleep(0.05)
+        except Exception:
+            pass
+
+        self.spi = spidev.SpiDev()
+        self.spi.open(bus, device)
+        self.spi.max_speed_hz = 5000000
+        self.spi.mode = 0
+
+        ver = self.read_reg(0x42)
+        if ver != 0x12:
+            self.spi.close()
+            raise RuntimeError(f"SX1278 not detected on SPI{bus}.{device} (read 0x{ver:02X}, expected 0x12)")
+
+        self.write_reg(0x01, 0x80 | 0x00)  # LoRa + Sleep
+        time.sleep(0.02)
+        self.write_reg(0x06, 0x6C)         # 433.0 MHz MSB (0x6C4000 = 433.000 MHz)
+        self.write_reg(0x07, 0x40)         # 433.0 MHz MID (0x80 was 434.000 MHz!)
+        self.write_reg(0x08, 0x00)         # 433.0 MHz LSB
+        self.write_reg(0x0E, 0x00)         # FIFO TX base addr
+        self.write_reg(0x0F, 0x00)         # FIFO RX base addr
+        self.write_reg(0x0C, 0x23)         # LNA boost on
+        self.write_reg(0x26, 0x04)         # LowDataRateOptimize Off, AgcAutoOn
+        self.write_reg(0x4D, 0x84)         # PA_DAC default
+        self.write_reg(0x0B, 0x2B)         # Over-current protection (100mA)
+        self.write_reg(0x09, 0x8F)         # PA_BOOST +17 dBm
+        self.write_reg(0x01, 0x80 | 0x01)  # LoRa + Standby
+        time.sleep(0.02)
+        self.write_reg(0x31, 0xC3)         # DetectionOptimize for SF7..12
+        self.write_reg(0x37, 0x0A)         # DetectionThreshold for SF7..12
+        self.write_reg(0x1D, 0x72)         # BW 125 kHz, CR 4/5, Explicit Header
+        self.write_reg(0x1E, 0x74)         # SF7, CRC On
+        self.write_reg(0x39, 0x12)         # Sync Word 0x12
+        time.sleep(0.05)                   # Allow crystal & PLL to lock before first TX
+        print("[LoRa INIT] SX1278 433.0 MHz (0x6C4000) Transmitter Ready on SPI0 (SyncWord 0x12)")
+
+    def read_reg(self, addr):
+        return self.spi.xfer2([addr & 0x7F, 0x00])[1]
+
+    def write_reg(self, addr, val):
+        self.spi.xfer2([addr | 0x80, val])
+
+    def _send_single_frame(self, payload_bytes):
+        self.write_reg(0x01, 0x80 | 0x01)
+        self.write_reg(0x0D, 0x00)
+        for b in payload_bytes:
+            self.write_reg(0x00, b)
+        self.write_reg(0x22, len(payload_bytes))
+        self.write_reg(0x01, 0x80 | 0x03)
+
+        start = time.time()
+        while not (self.read_reg(0x12) & 0x08):
+            if time.time() - start > 3.0:
+                raise TimeoutError("SX1278 TX timeout waiting for TxDone IRQ")
+            time.sleep(0.01)
+
+        self.write_reg(0x12, 0xFF)
+        self.write_reg(0x01, 0x80 | 0x01)
+
+    def send_packet(self, payload_bytes, repeats=3):
+        """
+        Send a 3-frame burst (0.35s apart) so the ESP32 Gateway's LoRa.parsePacket()
+        (which uses MODE_RX_SINGLE) never misses a single-shot alert packet.
+        Once the Gateway catches Frame 1, it enters sendSmsAlert() for ~6s and
+        naturally ignores the remaining burst frames.
+        """
+        for i in range(repeats):
+            self._send_single_frame(payload_bytes)
+            if i < repeats - 1:
+                time.sleep(0.35)
+
+
+def dispatch_lora_sms_alert(alert_id, pen_id, alert_code, severity_str, text, target_phone=None):
+    """Encodes the alert packet with embedded target phone number and transmits over 433 MHz LoRa to ESP32 GSM Gateway."""
+    global _lora_tx_instance, _last_lora_tx_time
+    if not target_phone:
+        target_phone = get_caretaker_phone()
+
+    clean_phone = str(target_phone).strip().replace(" ", "").replace("-", "")
+    if clean_phone.startswith("09") and len(clean_phone) == 11:
+        clean_phone = "+63" + clean_phone[1:]
+    elif not clean_phone.startswith("+") and clean_phone.startswith("63"):
+        clean_phone = "+" + clean_phone
+    elif not clean_phone.startswith("+") and len(clean_phone) >= 10:
+        clean_phone = "+63" + clean_phone.lstrip("0")
+
+    sev_code = 3 if str(severity_str).lower() == "critical" else (2 if str(severity_str).lower() == "warning" else 1)
+    ts_unix = int(time.time())
+
+    # Header: 11 bytes (>IBBBI)
+    # Body: target phone number string in ASCII (e.g. 13 bytes: "+639063948224")
+    # Total payload: 24 bytes
+    phone_bytes = clean_phone.encode('ascii')
+    header_bytes = struct.pack(">IBBBI", int(alert_id), int(pen_id), int(alert_code), int(sev_code), ts_unix)
+    payload = header_bytes + phone_bytes
+    hex_str = payload.hex().upper()
+
+    def _tx_worker():
+        global _lora_tx_instance, _last_lora_tx_time
+        with _lora_tx_lock:
+            elapsed = time.time() - _last_lora_tx_time
+            if elapsed < MIN_LORA_TX_GAP_S:
+                time.sleep(MIN_LORA_TX_GAP_S - elapsed)
+            try:
+                if _lora_tx_instance is None:
+                    _lora_tx_instance = EmbeddedSX1278Tx()
+                _lora_tx_instance.send_packet(payload, repeats=3)
+                _last_lora_tx_time = time.time()
+                print(f"\n>>> [LoRa-SMS DISPATCHED] Alert #{alert_id} | Pen {pen_id} | Code {alert_code} ({severity_str.upper()}) | Target: {clean_phone}")
+                print(f"    Payload ({len(payload)}B): {hex_str}")
+                print(f"    SMS Content: {text}\n")
+            except Exception as e:
+                print(f"\n[LoRa TX INFO] Could not transmit over SPI0 ({e}) — alert logged to dashboard/SQLite only.")
+                _lora_tx_instance = None
+
+    threading.Thread(target=_tx_worker, daemon=True).start()
+
+
+def get_caretaker_phone():
+    """Retrieves the caretaker phone number from SQLite."""
+    try:
+        with get_db() as conn:
+            row = conn.execute("SELECT value FROM system_config WHERE key = 'caretaker_phone'").fetchone()
+            if row:
+                return row['value']
+    except Exception:
+        pass
+    return "+639063948224"
+
+
+def save_caretaker_phone(phone_str):
+    """Saves and normalizes caretaker phone in SQLite (+63 format)."""
+    clean = str(phone_str).strip().replace(" ", "").replace("-", "")
+    if clean.startswith("09") and len(clean) == 11:
+        clean = "+63" + clean[1:]
+    elif not clean.startswith("+") and clean.startswith("63"):
+        clean = "+" + clean
+    elif not clean.startswith("+") and len(clean) >= 10:
+        clean = "+63" + clean.lstrip("0")
+    try:
+        with get_db() as conn:
+            conn.execute("INSERT OR REPLACE INTO system_config (key, value) VALUES ('caretaker_phone', ?)", (clean,))
+            conn.commit()
+    except Exception as e:
+        print(f"[DB ERROR] Could not save caretaker phone: {e}")
+    return clean
+
+
+def dispatch_phone_update_lora(phone_str):
+    """Encodes a 'PHONE:<number>' packet and transmits over 433 MHz LoRa to the ESP32 GSM Gateway."""
+    global _lora_tx_instance, _last_lora_tx_time
+    clean = save_caretaker_phone(phone_str)
+    payload = f"PHONE:{clean}".encode('utf-8')
+
+    def _tx_worker():
+        global _lora_tx_instance, _last_lora_tx_time
+        with _lora_tx_lock:
+            elapsed = time.time() - _last_lora_tx_time
+            if elapsed < MIN_LORA_TX_GAP_S:
+                time.sleep(MIN_LORA_TX_GAP_S - elapsed)
+            try:
+                if _lora_tx_instance is None:
+                    _lora_tx_instance = EmbeddedSX1278Tx()
+                _lora_tx_instance.send_packet(payload, repeats=3)
+                _last_lora_tx_time = time.time()
+                print(f"\n>>> [LoRa PHONE CONFIG DISPATCHED] Caretaker Phone synced to Gateway: {clean}")
+            except Exception as e:
+                print(f"\n[LoRa TX INFO] Could not transmit phone update over SPI0 ({e})")
+                _lora_tx_instance = None
+
+    threading.Thread(target=_tx_worker, daemon=True).start()
+    return clean
+
+
+def add_alert_to_pen(pen_id, alert_type, text, alert_code=None, category=None, force_lora=False, target_phone=None):
+    """Adds an alert to in-memory state, persists to SQLite, and transmits over 433 MHz LoRa to GSM Gateway."""
+    # Infer manuscript alert code (1..11) if not explicitly provided
+    if alert_code is None:
+        lower_text = text.lower()
+        if "ammonia" in lower_text or "nh3" in lower_text:
+            alert_code = 2 if alert_type == "critical" else 1
+            category = "nh3"
+        elif "water" in lower_text and "timeout" in lower_text:
+            alert_code = 5
+            category = "water_timeout"
+        elif "feed" in lower_text and ("timeout" in lower_text or "thermal" in lower_text):
+            alert_code = 12
+            category = "feed_timeout"
+        elif "timeout" in lower_text:
+            alert_code = 5
+            category = "water_timeout"
+        elif "water" in lower_text:
+            alert_code = 4 if alert_type == "critical" else 3
+            category = "water"
+        elif "feed" in lower_text or "intake" in lower_text:
+            alert_code = 9 if alert_type == "critical" else 6
+            category = "feed"
+        else:
+            alert_code = 11
+            category = category or f"code_{alert_code}"
+
+    category = category or f"code_{alert_code}"
+    sev_code = 3 if alert_type == "critical" else 2
+    now = time.time()
+
+    # Check 5-minute cooldown per (pen_id, category) so 1Hz telemetry doesn't spam SMS,
+    # while allowing immediate transmission on first occurrence or warning -> critical escalation!
+    key = (pen_id, category)
+    should_send_lora = force_lora
+    if not force_lora:
+        if key not in _alert_cooldowns:
+            should_send_lora = True
+        else:
+            last_ts, last_sev = _alert_cooldowns[key]
+            if (now - last_ts >= ALERT_COOLDOWN_S) or (sev_code > last_sev):
+                should_send_lora = True
+
+    if not should_send_lora:
+        return
+
+    _alert_cooldowns[key] = (now, sev_code)
+
     timestamp_str = time.strftime("%Y-%m-%d %H:%M:%S")
     time_display = time.strftime("%I:%M %p")
     with get_db() as conn:
-        conn.execute("INSERT INTO alerts (pen_id, alert_type, severity, message, timestamp) VALUES (?, ?, ?, ?, ?)",
-                     (pen_id, alert_type, alert_type, text, timestamp_str))
+        cur = conn.execute(
+            "INSERT INTO alerts (pen_id, alert_type, severity, message, timestamp) VALUES (?, ?, ?, ?, ?)",
+            (pen_id, alert_type, alert_type, text, timestamp_str)
+        )
+        alert_id = cur.lastrowid or int(now) % 10000
         conn.commit()
 
     if pen_id in active_pens:
         pen = active_pens[pen_id]
-        # Avoid duplicate consecutive alerts
         if not pen["alerts"] or pen["alerts"][0]["text"] != text:
             pen["alerts"].insert(0, {
                 "time": time_display,
@@ -223,17 +493,24 @@ def add_alert_to_pen(pen_id, alert_type, text):
             if len(pen["alerts"]) > 20:
                 pen["alerts"].pop()
 
+    # Transmit 24-byte packet (header + phone) over 433 MHz LoRa to Outdoor ESP32 GSM Gateway
+    dispatch_lora_sms_alert(alert_id, pen_id, alert_code, alert_type, text, target_phone=target_phone)
+
 
 def auto_detect_esp32_port():
-    """Find the most likely ESP32 COM port."""
+    """Find the most likely ESP32 USB Serial port on Linux (/dev/ttyUSB*, /dev/ttyACM*) or Windows (COM*)."""
+    if sys.platform.startswith("linux"):
+        linux_ports = sorted(glob.glob("/dev/ttyUSB*") + glob.glob("/dev/ttyACM*"))
+        if linux_ports:
+            return linux_ports[0]
     ports = list(serial.tools.list_ports.comports())
     for p in ports:
         desc = p.description.lower()
-        if "cp210" in desc or "ch340" in desc or "ch910" in desc or "usb-serial" in desc or "uart" in desc:
+        if "cp210" in desc or "ch340" in desc or "ch910" in desc or "usb-serial" in desc or "uart" in desc or "ttyusb" in p.device.lower():
             return p.device
     if ports:
         return ports[-1].device
-    return "COM7"
+    return "/dev/ttyUSB0" if sys.platform.startswith("linux") else "COM7"
 
 
 def send_esp32_command(cmd_str):
@@ -278,10 +555,10 @@ def serial_reader_thread(com_port):
     print(f"\n[SERIAL] Connecting to ESP32 on {com_port} at {baud} baud...")
     while True:
         try:
-            ser = serial.Serial(com_port, baud, timeout=1.0)
+            ser = serial.Serial(com_port, baud, timeout=1.0, dsrdtr=False)
             serial_conn = ser
             print(f"[SERIAL] Connected successfully to {com_port}!")
-            print("[INFO] You can type commands here at any time (e.g. 'D 100', 'REFILL', 'THRESH 45', 'STATUS'):\n")
+            print("[INFO] You can type commands here at any time (e.g. 'D 100', 'REFILL', 'THRESH 45', 'SMS', 'STATUS'):\n")
 
             while True:
                 line = ser.readline().decode('utf-8', errors='ignore').strip()
@@ -306,6 +583,7 @@ def serial_reader_thread(com_port):
                         weight_g = float(t.get("weight_g", 0.0))
                         water_pct = int(float(t.get("water_pct", 0.0)))
                         nh3_ppm = float(t.get("nh3_ppm", 0.0))
+                        is_refilling = bool(t.get("refilling", False))
 
                         # Determine status classification
                         status_str = "Normal"
@@ -325,6 +603,7 @@ def serial_reader_thread(com_port):
                             pen = get_or_create_pen_state(pen_id)
                             pen["feedRemaining"] = round(weight_g / 1000.0, 2)
                             pen["waterLevel"] = water_pct
+                            pen["refilling"] = is_refilling
                             pen["nh3"] = round(nh3_ppm, 1)
                             pen["status"] = status_str
                             pen["statusClass"] = status_class
@@ -332,16 +611,20 @@ def serial_reader_thread(com_port):
                             pen["last_seen"] = time.time()
                             pen["is_connected"] = True
 
-                            # Alert generation logic
+                            # Alert generation & LoRa-SMS dispatch logic (Manuscript Section7.tex)
                             if water_pct < 30:
-                                add_alert_to_pen(pen_id, "critical", f"Critical low water level ({water_pct}%) detected!")
+                                add_alert_to_pen(pen_id, "critical", f"Critical low water level ({water_pct}%) detected!", alert_code=4, category="water")
                             elif water_pct < pen["refillThreshold"]:
-                                add_alert_to_pen(pen_id, "warning", f"Water level ({water_pct}%) below refill threshold ({pen['refillThreshold']}%)")
+                                add_alert_to_pen(pen_id, "warning", f"Water level ({water_pct}%) below refill threshold ({pen['refillThreshold']}%)", alert_code=3, category="water")
+                            else:
+                                _alert_cooldowns.pop((pen_id, "water"), None)
 
                             if nh3_ppm >= 25.0:
-                                add_alert_to_pen(pen_id, "critical", f"High Ammonia ({nh3_ppm:.1f} ppm) exceeded safe threshold (25 ppm)!")
+                                add_alert_to_pen(pen_id, "critical", f"High Ammonia ({nh3_ppm:.1f} ppm) exceeded safe threshold (25 ppm)!", alert_code=2, category="nh3")
                             elif nh3_ppm >= 20.0:
-                                add_alert_to_pen(pen_id, "warning", f"Ammonia level ({nh3_ppm:.1f} ppm) approaching critical limit")
+                                add_alert_to_pen(pen_id, "warning", f"Ammonia level ({nh3_ppm:.1f} ppm) approaching critical limit", alert_code=1, category="nh3")
+                            else:
+                                _alert_cooldowns.pop((pen_id, "nh3"), None)
 
                             # Periodic SQLite telemetry persistence (every 3 seconds per pen)
                             now_sec = time.time()
@@ -366,6 +649,38 @@ def serial_reader_thread(com_port):
                 else:
                     # Print raw hardware messages (actuators, auto-refill triggers, logs)
                     print(f"[ESP32] {line}")
+                    line_upper = line.upper()
+
+                    # Real-time water refill progress parsing from hardware lines: e.g. "[REFILLING] Current Level: 45.2 %"
+                    if "[REFILLING]" in line_upper and "CURRENT LEVEL:" in line_upper:
+                        try:
+                            import re
+                            m = re.search(r"CURRENT LEVEL:\s*([\d\.]+)\s*%", line_upper)
+                            if m:
+                                live_pct = int(float(m.group(1)))
+                                with state_lock:
+                                    p = get_or_create_pen_state(1)
+                                    p["waterLevel"] = live_pct
+                                    p["refilling"] = True
+                                    p["last_seen"] = time.time()
+                                    p["is_connected"] = True
+                        except Exception:
+                            pass
+                    elif "[REFILL SUMMARY]" in line_upper or "CONFIRMED 100% FULL" in line_upper:
+                        with state_lock:
+                            p = get_or_create_pen_state(1)
+                            p["waterLevel"] = 100
+                            p["refilling"] = False
+                            p["last_seen"] = time.time()
+
+                    if "WATER_TIMEOUT" in line_upper or ("TIMEOUT" in line_upper and "WATER" in line_upper):
+                        with state_lock:
+                            p = get_or_create_pen_state(1)
+                            p["refilling"] = False
+                            add_alert_to_pen(1, "critical", "Water Refill Stall Timeout (No level rise). Solenoid closed for safety.", alert_code=5, category="water_timeout", force_lora=True)
+                    elif "FEED" in line_upper and ("TIMEOUT" in line_upper or "THERMAL" in line_upper or "AUTO-CLOSED" in line_upper):
+                        with state_lock:
+                            add_alert_to_pen(1, "critical", "Feed Dispensing Stall Timeout (No weight increase). Solenoid closed for safety.", alert_code=12, category="feed_timeout", force_lora=True)
 
         except serial.SerialException as e:
             print(f"[SERIAL WARN] {com_port} disconnected or unavailable. Retrying in 2s...")
@@ -386,12 +701,114 @@ def terminal_input_thread():
     while True:
         try:
             cmd = input().strip()
-            if cmd:
+            if not cmd:
+                continue
+            upper = cmd.upper()
+            if upper == "SMS" or upper.startswith("ALERT"):
+                parts = upper.split()
+                code = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 2
+                sev = "critical" if code in (2, 4, 5, 9, 11) else "warning"
+                with state_lock:
+                    add_alert_to_pen(1, sev, f"Manual Test Alert (Code {code}) triggered from Raspberry Pi terminal", alert_code=code, category=f"test_{code}", force_lora=True)
+            elif upper.startswith("PHONE ") or upper.startswith("PHONE:"):
+                raw_num = cmd.split(None, 1)[1] if " " in cmd else cmd.split(":", 1)[1]
+                synced = dispatch_phone_update_lora(raw_num)
+                print(f"[CONFIG] Caretaker phone number set to: {synced} (Syncing over LoRa...)")
+            else:
                 send_esp32_command(cmd)
         except (EOFError, KeyboardInterrupt):
             break
         except Exception:
             pass
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Automated Feeding Program Scheduler Background Thread
+# ─────────────────────────────────────────────────────────────────────────────
+
+_fired_schedules = {}  # (pen_id, label, date_str) -> bool
+
+
+def feeding_scheduler_thread():
+    """Background daemon thread checking feeding schedules every 5s against system wall-clock time."""
+    print("[SCHEDULER] Automated feeding scheduler active — monitoring feeding schedules...")
+    while True:
+        try:
+            time.sleep(5.0)
+            now = datetime.now()
+            curr_h24 = now.hour
+            curr_m = now.minute
+            today_str = now.strftime("%Y-%m-%d")
+
+            # Prune old days from fired tracking
+            expired_keys = [k for k in list(_fired_schedules.keys()) if k[2] != today_str]
+            for k in expired_keys:
+                _fired_schedules.pop(k, None)
+
+            # Query all feeding schedules from SQLite
+            schedules_to_check = []
+            try:
+                with get_db() as conn:
+                    rows = conn.execute(
+                        "SELECT pen_id, label, time_hour, time_minute, time_period, amount_kg FROM feeding_schedules"
+                    ).fetchall()
+                    for r in rows:
+                        schedules_to_check.append(dict(r))
+            except Exception:
+                continue
+
+            for s in schedules_to_check:
+                pen_id = int(s["pen_id"])
+                label = str(s["label"])
+                th = int(s["time_hour"])
+                tm = int(s["time_minute"])
+                per = str(s.get("time_period", "AM")).upper().strip()
+                amt_kg = float(s["amount_kg"])
+
+                # Standard 12h to 24h conversion
+                if per == "PM":
+                    h24 = 12 if th == 12 else th + 12
+                else:
+                    h24 = 0 if th == 12 else th
+
+                if h24 == curr_h24 and tm == curr_m:
+                    fire_key = (pen_id, label, today_str)
+                    if fire_key not in _fired_schedules:
+                        _fired_schedules[fire_key] = True
+                        grams = int(round(amt_kg * 1000))
+                        time_str = now.strftime("%I:%M %p")
+                        print("\n==================================================================")
+                        print(f"⏰ [SCHEDULED FEEDING] Due now for Pen {pen_id} ({label})")
+                        print(f"   Target: {amt_kg:.1f} kg ({grams} g) at {time_str}")
+                        print(f"   Dispatching hardware command 'D {grams}' to ESP32...")
+                        print("==================================================================\n")
+
+                        # Send hardware dispense command to physical ESP32
+                        send_esp32_command(f"D {grams}")
+
+                        # Log status alert to in-memory pen and dashboard
+                        with state_lock:
+                            add_alert_to_pen(
+                                pen_id,
+                                "status",
+                                f"Scheduled feeding ({label}) executed: {amt_kg:.1f} kg ({grams}g) dispensed",
+                                alert_code=6,
+                                category="sched_feed"
+                            )
+
+                        # Record in feeding_events SQLite table
+                        try:
+                            with get_db() as conn:
+                                conn.execute(
+                                    "INSERT INTO feeding_events (pen_id, target_kg, actual_kg, trigger_type, timestamp) VALUES (?, ?, ?, 'scheduled', datetime('now','localtime'))",
+                                    (pen_id, amt_kg, amt_kg)
+                                )
+                                conn.commit()
+                        except Exception:
+                            pass
+        except Exception as ex:
+            print(f"[SCHEDULER ERROR] {ex}")
+            time.sleep(2.0)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -404,13 +821,16 @@ class KioskRequestHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=WEBSITE_DIR, **kwargs)
 
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+        super().end_headers()
+
     def do_GET(self):
         # 1. Full Multi-Pen State & Discovery Endpoint
         if self.path == '/api/pens':
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
             self.end_headers()
 
             with state_lock:
@@ -427,7 +847,6 @@ class KioskRequestHandler(SimpleHTTPRequestHandler):
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
             self.send_header('Access-Control-Allow-Origin', '*')
-            self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
             self.end_headers()
 
             with state_lock:
@@ -455,10 +874,21 @@ class KioskRequestHandler(SimpleHTTPRequestHandler):
                 payload = json.dumps(telemetry_payload)
             self.wfile.write(payload.encode('utf-8'))
 
-        # 3. Static Web Assets
-        else:
+        # 3. Caretaker Phone Settings Endpoint
+        elif self.path == '/api/settings/caretaker':
             self.send_response(200)
-            self.send_header('Cache-Control', 'no-cache, no-store, must-revalidate')
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            phone = get_caretaker_phone()
+            self.wfile.write(json.dumps({
+                "phone": phone,
+                "carrier": "Air780E LTE Cat-1 (Active)",
+                "rf_band": "433.0 MHz LoRa (SX1278)"
+            }).encode('utf-8'))
+
+        # 4. Static Web Assets
+        else:
             super().do_GET()
 
     def do_POST(self):
@@ -514,6 +944,11 @@ class KioskRequestHandler(SimpleHTTPRequestHandler):
                             {"label": "Morning Cycle", "time": f"{m_hour:02d}:{m_min:02d} {m_per}", "amount": f"{m_amt:.1f} kg"},
                             {"label": "Midday Cycle", "time": f"{a_hour:02d}:{a_min:02d} {a_per}", "amount": f"{a_amt:.1f} kg"}
                         ]
+                # Reset fired status for this pen so newly updated schedule time can fire immediately
+                keys_to_clear = [k for k in list(_fired_schedules.keys()) if k[0] == pen_id]
+                for k in keys_to_clear:
+                    _fired_schedules.pop(k, None)
+
                 print(f"[DB] Feeding schedule for Pen {pen_id:02d} saved to SQLite: Morning={m_amt}kg, Midday={a_amt}kg")
 
             self.send_response(200)
@@ -558,6 +993,39 @@ class KioskRequestHandler(SimpleHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
             self.wfile.write(b'{"status":"ok"}')
+
+        # 4. Caretaker Settings Update: POST /api/settings/caretaker
+        elif '/settings/caretaker' in self.path:
+            phone_val = str(body.get("phone", "")).strip()
+            if phone_val:
+                saved_num = dispatch_phone_update_lora(phone_val)
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(json.dumps({"status": "saved", "phone": saved_num}).encode('utf-8'))
+            else:
+                self.send_response(400)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Access-Control-Allow-Origin', '*')
+                self.end_headers()
+                self.wfile.write(b'{"error":"Missing phone number"}')
+
+        # 5. Manual Test SMS Alert: POST /api/alerts/test
+        elif '/alerts/test' in self.path:
+            raw_phone = str(body.get("phone", "")).strip()
+            if raw_phone:
+                target_phone = save_caretaker_phone(raw_phone)
+            else:
+                target_phone = get_caretaker_phone()
+
+            with state_lock:
+                add_alert_to_pen(1, "critical", f"Manual Test Alert triggered from Dashboard to {target_phone}", alert_code=2, category="test_sms", force_lora=True, target_phone=target_phone)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "dispatched", "phone": target_phone}).encode('utf-8'))
         else:
             self.send_error(404)
 
@@ -597,6 +1065,10 @@ def main():
     # Start Serial Background Thread
     ser_thread = threading.Thread(target=serial_reader_thread, args=(target_port,), daemon=True)
     ser_thread.start()
+
+    # Start Automated Feeding Scheduler Background Thread
+    sched_thread = threading.Thread(target=feeding_scheduler_thread, daemon=True)
+    sched_thread.start()
 
     # Start Terminal Input Thread
     input_thread = threading.Thread(target=terminal_input_thread, daemon=True)

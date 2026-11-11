@@ -123,6 +123,12 @@ CREATE TABLE IF NOT EXISTS manual_overrides (
     timestamp     TEXT    NOT NULL DEFAULT (datetime('now','localtime'))
 );
 
+-- System-level configuration (e.g., caretaker mobile phone number)
+CREATE TABLE IF NOT EXISTS system_config (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
 -- Performance indexes for common query patterns
 CREATE INDEX IF NOT EXISTS idx_telemetry_pen_ts     ON telemetry(pen_id, timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_feeding_pen_ts       ON feeding_events(pen_id, timestamp DESC);
@@ -155,7 +161,31 @@ def init_db():
                      sched['time_minute'], sched['amount_kg'])
                 )
 
+        # Seed default caretaker phone if not exists
+        conn.execute(
+            "INSERT OR IGNORE INTO system_config (key, value) VALUES ('caretaker_phone', '+639063948224')"
+        )
+
     print(f"[DB] Database initialized at {DB_PATH}")
+
+
+def get_caretaker_phone():
+    """Retrieve the registered caretaker phone number from SQLite."""
+    with get_db() as conn:
+        row = conn.execute("SELECT value FROM system_config WHERE key = 'caretaker_phone'").fetchone()
+        return row['value'] if row else '+639063948224'
+
+
+def set_caretaker_phone(phone_str):
+    """Normalize and store the registered caretaker phone number in SQLite."""
+    clean = str(phone_str).strip().replace(" ", "").replace("-", "")
+    if clean.startswith("09") and len(clean) == 11:
+        clean = "+63" + clean[1:]
+    elif not clean.startswith("+") and clean.startswith("63"):
+        clean = "+" + clean
+    with get_db() as conn:
+        conn.execute("INSERT OR REPLACE INTO system_config (key, value) VALUES ('caretaker_phone', ?)", (clean,))
+    return clean
 
 
 # ──────────────────────────────────────────────────────────────────────

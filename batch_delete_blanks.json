@@ -1,0 +1,32 @@
+[
+  {
+    "op": "delete-range",
+    "start": 2356,
+    "end": 2358
+  },
+  {
+    "op": "delete-range",
+    "start": 2213,
+    "end": 2215
+  },
+  {
+    "op": "delete-range",
+    "start": 2189,
+    "end": 2197
+  },
+  {
+    "op": "delete-range",
+    "start": 1871,
+    "end": 1875
+  },
+  {
+    "op": "delete-range",
+    "start": 1497,
+    "end": 1499
+  },
+  {
+    "op": "delete-range",
+    "start": 1471,
+    "end": 1479
+  }
+]

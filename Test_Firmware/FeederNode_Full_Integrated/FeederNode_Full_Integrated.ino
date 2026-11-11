@@ -66,10 +66,10 @@
 
 // Stepper & Actuator Settings
 #define DEFAULT_MICROSTEP          32     // 32 (M0, M1, M2 tied to 3.3V for 1/32 microstepping)
-#define DEFAULT_START_RPM          5L     // Initial ramp speed (RPM, gentle ease-in)
-#define DEFAULT_CRUISE_RPM         20L    // High-torque cruise speed (~250us delay, proven smooth)
+#define DEFAULT_START_RPM          10L    // High-torque ease-in start speed (RPM)
+#define DEFAULT_CRUISE_RPM         50L    // Fast, high-throughput cruise speed (RPM, 2.5x faster dispensing)
 #define DEFAULT_STEPS_PER_GRAM     80.0f  // Calibration factor: steps per gram of swine feed
-#define MAX_SOLENOID_ON_MS         10000U // 10s thermal safety limit for push-pull solenoid
+#define MAX_SOLENOID_ON_MS         20000U // 20s thermal safety limit for push-pull feed gate solenoid
 
 // Relay Logic Configuration (Active-LOW: LOW = Relay ON / Valve OPEN, HIGH = Relay OFF / Valve CLOSED)
 #define RELAY_VALVE_OPEN           LOW
@@ -213,12 +213,19 @@ float interpolateWeight(double rawDelta) {
 
 float getCalibratedWeightGrams(byte samples = 1, unsigned long timeoutMs = 150) {
   if (!scaleInitialized) {
-    scale.begin(HX711_DT_PIN, HX711_SCK_PIN);
+    scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
     scaleInitialized = true;
     scale.set_scale(hx711CalFactor);
   }
 
-  if (!scale.wait_ready_timeout(timeoutMs)) {
+  bool ready = false;
+  if (timeoutMs == 0) {
+    ready = scale.is_ready();
+  } else {
+    ready = scale.wait_ready_timeout(timeoutMs);
+  }
+
+  if (!ready) {
     return -1.0f; // Sensor not ready or busy converting
   }
 
@@ -258,6 +265,11 @@ volatile uint16_t shared_water_x10  = 0;
 // Dynamic Water Level Calibration Variables
 float emptyDistanceCm = EMPTY_DISTANCE_CM; // Distance to bottom of empty trough (0%)
 float fullDistanceCm  = FULL_DISTANCE_CM;  // Distance to full water level (100%)
+
+// Cached Sensor Telemetry (Accessible across sensors, actuators & refill routines)
+float cachedDistCm   = -1.0f;
+float cachedWaterPct = 0.0f;
+float cachedNh3Ppm   = 0.0f;
 
 // Auto Water Refill State & Configuration
 bool     autoRefillEnabled          = true;
@@ -378,7 +390,11 @@ bool refillWaterTrough(uint8_t targetPct) {
   setWaterValve(true);
 
   uint32_t startTime = millis();
-  uint32_t maxTimeoutMs = 60000; // 60s max safety cutoff against dry supply/overflow
+  uint32_t lastProgressTime = millis();
+  uint32_t waterStallTimeoutMs = 30000; // 30s stall timeout: only trips if no water level rise occurs for 30s
+  uint32_t maxAbsoluteRunMs    = 300000; // 5 min absolute safety cutoff against continuous overflow
+  const float SIGNIFICANT_WATER_DELTA_PCT = 1.5f; // Significant water level rise threshold (%)
+  float lastProgressPct = currentPct;
   uint32_t lastCheckTime = millis();
   int consecutiveFullCount = 0; // Debounce filter against water splash waves
 
@@ -394,6 +410,38 @@ bool refillWaterTrough(uint8_t targetPct) {
         currentPct = ((emptyDistanceCm - d) / span) * 100.0f;
         if (currentPct < 0.0f) currentPct = 0.0f;
         if (currentPct > 100.0f) currentPct = 100.0f;
+      }
+
+      cachedWaterPct = currentPct;
+      cachedDistCm   = d;
+
+      // Update thread-safe telemetry for MODBUS RTU reads
+      if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+        shared_water_x10 = (uint16_t)(currentPct * 10.0f);
+        xSemaphoreGive(telemetryMutex);
+      }
+
+      // Stream Real-Time JSON Telemetry so Dashboard & Kiosk Bridge update live
+      Serial.print(F("{\"telemetry\":{\"weight_g\":"));
+      Serial.print(shared_weight_g);
+      Serial.print(F(",\"water_pct\":"));
+      Serial.print(currentPct, 1);
+      Serial.print(F(",\"dist_cm\":"));
+      Serial.print(d, 1);
+      Serial.print(F(",\"nh3_ppm\":"));
+      Serial.print(cachedNh3Ppm, 1);
+      Serial.print(F(",\"refilling\":true"));
+      Serial.println(F("}}"));
+
+      // DYNAMIC TIMEOUT RESTART:
+      // When significant water level rise occurs, restart the timeout timer!
+      if ((currentPct - lastProgressPct) >= SIGNIFICANT_WATER_DELTA_PCT) {
+        float gain = currentPct - lastProgressPct;
+        lastProgressPct = currentPct;
+        lastProgressTime = millis(); // RESTART TIMEOUT TIMER!
+        Serial.print(F("[REFILL PROGRESS] Water level rose +"));
+        Serial.print(gain, 1);
+        Serial.println(F("% -> Timeout timer restarted."));
       }
 
       Serial.print(F("[REFILLING] Current Level: "));
@@ -439,9 +487,21 @@ bool refillWaterTrough(uint8_t targetPct) {
       }
     }
 
-    // Safety Timeout Check
-    if (millis() - startTime >= maxTimeoutMs) {
-      Serial.println(F("\n[SAFETY TIMEOUT] Max water refill time reached (Water supply dry or sensor error)!"));
+    // Process RS-485 MODBUS RTU requests so bus polling remains responsive while refilling
+    processModbusRTU();
+    yield();
+
+    // Safety Timeout Checks:
+    // 1. Inactivity / Stall Timeout: Only triggers if NO significant water level rise occurs for 30s
+    if (millis() - lastProgressTime >= waterStallTimeoutMs) {
+      Serial.println(F("\n[WATER_TIMEOUT] No significant water level rise detected for >30s!"));
+      Serial.println(F("                Water supply dry, line shut, or pipe disconnected. Valve closed for safety."));
+      break;
+    }
+
+    // 2. Absolute Hardware Fail-Safe (5 minutes)
+    if (millis() - startTime >= maxAbsoluteRunMs) {
+      Serial.println(F("\n[WATER_TIMEOUT] Max absolute refill duration reached (300s). Valve closed for safety."));
       break;
     }
   }
@@ -458,6 +518,27 @@ bool refillWaterTrough(uint8_t targetPct) {
     if (finalPct < 0.0f) finalPct = 0.0f;
     if (finalPct > 100.0f) finalPct = 100.0f;
   }
+
+  cachedWaterPct = finalPct;
+  cachedDistCm   = finalDist;
+
+  // Update thread-safe shared telemetry so MODBUS RTU reads confirmed final level
+  if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+    shared_water_x10 = (uint16_t)(finalPct * 10.0f);
+    xSemaphoreGive(telemetryMutex);
+  }
+
+  // Stream Final JSON Telemetry with refilling: false
+  Serial.print(F("{\"telemetry\":{\"weight_g\":"));
+  Serial.print(shared_weight_g);
+  Serial.print(F(",\"water_pct\":"));
+  Serial.print(finalPct, 1);
+  Serial.print(F(",\"dist_cm\":"));
+  Serial.print(finalDist, 1);
+  Serial.print(F(",\"nh3_ppm\":"));
+  Serial.print(cachedNh3Ppm, 1);
+  Serial.print(F(",\"refilling\":false"));
+  Serial.println(F("}}"));
 
   Serial.println(F("======================================================="));
   Serial.print(F("[REFILL SUMMARY] Final Water Level : ")); Serial.print(finalPct, 1); Serial.println(F(" %"));
@@ -593,6 +674,7 @@ void stepMotor(long totalSteps, bool clockwise) {
   }
 
   stepperActive = false;
+  digitalWrite(ENABLE_PIN, HIGH); // Put DRV8825 to sleep (cuts 30-50kHz chopper PWM noise & eliminates coil heating)
   Serial.println(F("[STEPPER] Motion completed."));
 }
 
@@ -637,17 +719,22 @@ bool dispenseFeedGrams(uint16_t targetGrams) {
   delay(5); // 5ms wake-up time for DRV8825 internal charge pump
 
   uint32_t startTime = millis();
-  uint32_t maxTimeoutMs = 120000; // 2 minutes max safety timeout
+  uint32_t lastProgressTime = millis();
+  uint32_t feedStallTimeoutMs = 15000; // 15s stall timeout: only trips if no feed weight increase occurs for 15s
+  uint32_t maxAbsoluteRunMs   = 180000; // 3 min absolute hardware fail-safe limit
+  const float SIGNIFICANT_FEED_DELTA_G = 2.0f; // Significant weight increase threshold (grams)
+  float lastProgressDispensed = 0.0f;
   uint32_t lastWeightCheckTime = millis();
   float currentWeight = startWeight;
   float dispensedSoFar = 0.0f;
+  float lastLoggedDispensed = -999.0f;
   long totalStepsRun = 0;
   long rampSteps = 200L * (long)stepperMicrostep; // 1 full revolution ease-in
 
   // Closed-loop step loop: steps smoothly and actively samples load cell
   while (!estopActive) {
-    // Step in small batches (32 steps = ~16ms)
-    int batchSteps = 32;
+    // Step in small batches (16 steps = ~3ms at 50 RPM)
+    int batchSteps = 16;
 
     for (int s = 0; s < batchSteps; s++) {
       totalStepsRun++;
@@ -659,46 +746,84 @@ bool dispenseFeedGrams(uint16_t targetGrams) {
       stepPulse(halfPeriodUs);
     }
 
-    // Periodically sample the load cell directly (every ~100ms)
-    if (millis() - lastWeightCheckTime >= 100) {
-      lastWeightCheckTime = millis();
-
-      float rawW = getCalibratedWeightGrams(1, 80);
+    // Check if HX711 has new conversion data ready (non-blocking: digitalRead(DT) == LOW in <0.2us)
+    if (scale.is_ready()) {
+      float rawW = getCalibratedWeightGrams(1, 0);
       if (rawW >= 0.0f) {
         currentWeight = rawW;
-        if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+        smoothedWeightGrams = rawW; // Keep sensor telemetry synchronized
+        if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(2)) == pdTRUE) {
           shared_weight_g = (uint16_t)currentWeight;
           xSemaphoreGive(telemetryMutex);
         }
+
+        dispensedSoFar = currentWeight - startWeight;
+        if (dispensedSoFar < 0.0f) dispensedSoFar = 0.0f;
+
+        // DYNAMIC TIMEOUT RESTART:
+        // When significant feed weight increase occurs, restart the timeout timer!
+        if ((dispensedSoFar - lastProgressDispensed) >= SIGNIFICANT_FEED_DELTA_G) {
+          float gain = dispensedSoFar - lastProgressDispensed;
+          lastProgressDispensed = dispensedSoFar;
+          lastProgressTime = millis(); // RESTART TIMEOUT TIMER!
+          feedGateTurnedOnAt = millis(); // Refresh thermal watchdog timer during active dispensing
+          Serial.print(F("[FEED PROGRESS] Weight rose +"));
+          Serial.print(gain, 1);
+          Serial.println(F(" g -> Timeout timer restarted."));
+        }
+
+        // Print progress when weight changes or at least every 400ms
+        if (abs(dispensedSoFar - lastLoggedDispensed) >= 0.5f || millis() - lastWeightCheckTime >= 400) {
+          lastWeightCheckTime = millis();
+          lastLoggedDispensed = dispensedSoFar;
+
+          Serial.print(F("[DISPENSING] Delivered: "));
+          Serial.print(dispensedSoFar, 1);
+          Serial.print(F(" g / "));
+          Serial.print(targetGrams);
+          Serial.print(F(" g (Trough: "));
+          Serial.print(currentWeight, 1);
+          Serial.println(F(" g)"));
+        }
+
+        // CHECK STOP CONDITION: Target weight reached!
+        if (dispensedSoFar >= (float)targetGrams) {
+          Serial.println(F("\n[SUCCESS] Target weight reached! Stopping auger and closing gate."));
+          break;
+        }
       }
-
-      dispensedSoFar = currentWeight - startWeight;
-      if (dispensedSoFar < 0) dispensedSoFar = 0.0f;
-
-      Serial.print(F("[DISPENSING] Delivered: "));
-      Serial.print(dispensedSoFar, 1);
-      Serial.print(F(" g / "));
-      Serial.print(targetGrams);
-      Serial.print(F(" g (Trough: "));
-      Serial.print(currentWeight, 1);
-      Serial.println(F(" g)"));
-
-      // CHECK STOP CONDITION: Target weight reached!
-      if (dispensedSoFar >= (float)targetGrams) {
-        Serial.println(F("\n[SUCCESS] Target weight reached! Stopping auger and closing gate."));
-        break;
+    } else {
+      // Diagnostic heartbeat if no reading arrives for 2.0 seconds (e.g. sensor disconnected)
+      if (millis() - lastWeightCheckTime >= 2000) {
+        lastWeightCheckTime = millis();
+        Serial.print(F("[DISPENSING] Delivered: "));
+        Serial.print(dispensedSoFar, 1);
+        Serial.print(F(" g / "));
+        Serial.print(targetGrams);
+        Serial.println(F(" g (Waiting for load cell conversion...)"));
       }
     }
 
-    // Safety Timeout Check (protects against empty hopper or mechanical jam)
-    if (millis() - startTime >= maxTimeoutMs) {
-      Serial.println(F("\n[SAFETY TIMEOUT] Max dispensing time reached (Hopper empty or feed jam)!"));
+    // Safety Timeout Checks:
+    // 1. Inactivity / Stall Timeout: Only triggers if NO significant feed weight increase occurs for 15s
+    if (millis() - lastProgressTime >= feedStallTimeoutMs) {
+      Serial.println(F("\n[FEED_TIMEOUT] No significant feed weight increase detected for >15s!"));
+      Serial.println(F("               Hopper empty, auger jam, or load cell stall. Stopping auger & closing gate."));
+      thermalTimeoutTriggered = true;
+      break;
+    }
+
+    // 2. Absolute Hardware Fail-Safe (3 minutes)
+    if (millis() - startTime >= maxAbsoluteRunMs) {
+      Serial.println(F("\n[FEED_TIMEOUT] Max absolute dispensing duration reached (180s)! Stopping auger & closing gate."));
+      thermalTimeoutTriggered = true;
       break;
     }
   }
 
   // 4. Immediately Stop Motor and Close Gate
   stepperActive = false;
+  digitalWrite(ENABLE_PIN, HIGH); // Put DRV8825 to sleep (cuts chopper PWM noise & eliminates coil heating)
 
   delay(100);
   setFeedGate(false); // Close Feed Gate Cutoff Solenoid
@@ -777,7 +902,7 @@ void updateActuatorTimers() {
     if (now - feedGateTurnedOnAt >= MAX_SOLENOID_ON_MS) {
       setFeedGate(false);
       thermalTimeoutTriggered = true;
-      Serial.println(F("[SAFETY ALERT] Feed Gate auto-closed (Max 10s thermal limit exceeded)."));
+      Serial.println(F("[SAFETY TIMEOUT] Feed Gate Solenoid auto-closed (>20s thermal limit exceeded)."));
     }
   }
 
@@ -834,9 +959,6 @@ void updateSensors() {
   static uint32_t lastSlowSensorPoll   = 0;
   static uint32_t lastTelemetryStream  = 0;
   static float    lastValidWeightGrams = 0.0f;
-  static float    cachedDistCm         = -1.0f;
-  static float    cachedWaterPct       = 0.0f;
-  static float    cachedNh3Ppm         = 0.0f;
 
   uint32_t now = millis();
 
@@ -845,7 +967,7 @@ void updateSensors() {
     lastWeightPoll = now;
 
     if (!scaleInitialized) {
-      scale.begin(HX711_DT_PIN, HX711_SCK_PIN);
+      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
       scaleInitialized = true;
       scale.set_scale(hx711CalFactor);
     }
@@ -909,12 +1031,24 @@ void updateSensors() {
     // Read Waterproof Ultrasonic Sensor
     float distCm = readUltrasonicDistanceCm();
     static float lastValidDistCm = -1.0f;
+    static uint8_t consecutiveTimeouts = 0;
+
     if (distCm > 0.0f) {
+      consecutiveTimeouts = 0;
       lastValidDistCm = distCm;
-    } else if (lastValidDistCm > 0.0f) {
-      distCm = lastValidDistCm;
+      cachedDistCm = distCm;
+    } else {
+      consecutiveTimeouts++;
+      // Tolerate up to 3 momentary glitches (1.5s) using last valid reading before reporting fault
+      if (consecutiveTimeouts <= 3 && lastValidDistCm > 0.0f) {
+        distCm = lastValidDistCm;
+        cachedDistCm = distCm;
+      } else {
+        // Genuine sensor failure / timeout / blind zone (<15cm) - do NOT freeze at stale reading
+        cachedDistCm = -1.0f;
+        distCm = -1.0f;
+      }
     }
-    cachedDistCm = distCm;
 
     float waterPct = 0.0f;
     static float smoothedWaterPct = -1.0f;
@@ -932,6 +1066,8 @@ void updateSensors() {
         }
         waterPct = smoothedWaterPct;
       }
+    } else {
+      smoothedWaterPct = -1.0f;
     }
     cachedWaterPct = waterPct;
 
@@ -1189,7 +1325,7 @@ void printStatus() {
   Serial.print(autoRefillThresholdPct);
   Serial.println(F("%)"));
   Serial.print(F("  Thermal Timeout     : "));
-  Serial.println(thermalTimeoutTriggered ? F("FLAGGED (10s limit hit)") : F("OK"));
+  Serial.println(thermalTimeoutTriggered ? F("FLAGGED (20s limit hit)") : F("OK"));
   Serial.print(F("  Emergency Stop      : "));
   Serial.println(estopActive ? F("ACTIVE (Locked)") : F("INACTIVE (Ready)"));
   
@@ -1262,7 +1398,7 @@ void processSerialCommand(String cmd) {
     if (grams > 0) dispenseFeedGrams((uint16_t)grams);
   } else if (upper == "RAW" || upper == "HX711") {
     if (!scaleInitialized) {
-      scale.begin(HX711_DT_PIN, HX711_SCK_PIN);
+      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
       scaleInitialized = true;
     }
     Serial.println(F("\n--- HX711 DIAGNOSTIC & RAW ADC PROBE ---"));
@@ -1288,7 +1424,7 @@ void processSerialCommand(String cmd) {
     Serial.println(F("-----------------------------------------\n"));
   } else if (upper == "TARE" || upper == "ZERO" || upper == "T") {
     if (!scaleInitialized) {
-      scale.begin(HX711_DT_PIN, HX711_SCK_PIN);
+      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
       scaleInitialized = true;
     }
     Serial.println(F("[HX711] Taring scale... (ensure tray is empty and still)"));
@@ -1351,7 +1487,7 @@ void processSerialCommand(String cmd) {
       float knownG = cmd.substring(secondSpace + 1).toFloat();
       if (pntIdx >= 1 && pntIdx < NUM_CAL_POINTS && knownG > 0.0f) {
         if (!scaleInitialized) {
-          scale.begin(HX711_DT_PIN, HX711_SCK_PIN);
+          scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
           scaleInitialized = true;
         }
         Serial.print(F("[CALIBRATION] Sampling point ")); Serial.print(pntIdx);
@@ -1398,7 +1534,7 @@ void processSerialCommand(String cmd) {
       Serial.println(F("[ERROR] Usage: CAL <known_weight_in_grams> (e.g. 'CAL 500', 'CAL 1000', 'CAL 1500')"));
     } else {
       if (!scaleInitialized) {
-        scale.begin(HX711_DT_PIN, HX711_SCK_PIN);
+        scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
         scaleInitialized = true;
       }
       Serial.print(F("[CALIBRATION] Sampling 10 readings for "));
@@ -1511,7 +1647,7 @@ void setup() {
 
   digitalWrite(STEP_PIN, LOW);
   digitalWrite(DIR_PIN, HIGH);
-  digitalWrite(ENABLE_PIN, LOW);                      // Active LOW: LOW = Driver Enabled
+  digitalWrite(ENABLE_PIN, HIGH);                     // Active LOW: HIGH = Driver Idle/Disabled (Cuts chopper PWM noise & eliminates holding coil heat)
   digitalWrite(RELAY_FEED_PIN, RELAY_VALVE_CLOSED);   // Active LOW: HIGH = Valve Closed
   digitalWrite(RELAY_WATER_PIN, RELAY_VALVE_CLOSED);  // Active LOW: HIGH = Valve Closed
 
@@ -1531,7 +1667,7 @@ void setup() {
   delayMicroseconds(10);
 
   // Always initialize HX711 library pin mapping immediately
-  scale.begin(HX711_DT_PIN, HX711_SCK_PIN);
+  scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
   scaleInitialized = true;
   scale.set_scale(hx711CalFactor);
 

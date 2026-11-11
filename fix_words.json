@@ -1,0 +1,242 @@
+[
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "ENDVRSEMENT"
+        },
+        "replaceText": "ENDORSEMENT"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "MVNITVRING"
+        },
+        "replaceText": "MONITORING"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Vnly"
+        },
+        "replaceText": "Only"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "VF"
+        },
+        "replaceText": "OF"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "SVRIANV"
+        },
+        "replaceText": "SORIANO"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "GRVUP"
+        },
+        "replaceText": "GROUP"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "AUTVMATED"
+        },
+        "replaceText": "AUTOMATED"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "ANTHVNY"
+        },
+        "replaceText": "ANTHONY"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "VUTPUT"
+        },
+        "replaceText": "OUTPUT"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "LVRENZ"
+        },
+        "replaceText": "LORENZ"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "EVALUATIVN"
+        },
+        "replaceText": "EVALUATION"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "PRVJECT"
+        },
+        "replaceText": "PROJECT"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Vbjective"
+        },
+        "replaceText": "Objective"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Vutput"
+        },
+        "replaceText": "Output"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Vral"
+        },
+        "replaceText": "Oral"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "RECVMMENDATIVN"
+        },
+        "replaceText": "RECOMMENDATION"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "FVR"
+        },
+        "replaceText": "FOR"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "CVMMERCIAL"
+        },
+        "replaceText": "COMMERCIAL"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "MVDBUS"
+        },
+        "replaceText": "MODBUS"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "NVT"
+        },
+        "replaceText": "NOT"
+      }
+    }
+  }
+]

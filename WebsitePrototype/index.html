@@ -31,6 +31,9 @@
                     <div class="pill-dot"></div>
                     Online / Ready
                 </div>
+                <button class="fullscreen-btn" id="caretaker-btn" style="border-color: rgba(78,204,163,0.35); background: rgba(78,204,163,0.1); color: var(--green); display: flex; align-items: center; gap: 6px; cursor: pointer;" onclick="openModal('caretaker-modal')">
+                    <span>📱</span> <span id="caretaker-btn-label">Caretaker Contact</span>
+                </button>
                 <div class="clock" id="clock">00:00:00 AM</div>
                 <button class="fullscreen-btn" id="fs-toggle-btn" onclick="toggleFullscreen()">
                     <span>⛶</span> Fullscreen
@@ -80,6 +83,9 @@
                         </button>
                         <button class="secondary-btn" style="padding: 10px 16px; border-radius: 8px; cursor: pointer;" onclick="window.sendHardwareCommand('S 800')">
                             ⚙️ Step Auger (800)
+                        </button>
+                        <button class="secondary-btn" style="padding: 10px 16px; border-radius: 8px; cursor: pointer; border-color: rgba(78,204,163,0.35); color: var(--green); display: flex; align-items: center; gap: 6px;" onclick="openModal('caretaker-modal')">
+                            <span>📱</span> Caretaker Alert Contact
                         </button>
                         <button style="background: #ef4444; color: #ffffff; font-weight: 700; padding: 10px 18px; border-radius: 8px; border: none; cursor: pointer; margin-left: auto;" onclick="window.sendHardwareCommand('ESTOP')">
                             🛑 EMERGENCY STOP
@@ -197,9 +203,9 @@
                             <div class="field">
                                 <label>Start Time</label>
                                 <div class="time-input">
-                                    <input type="number" id="morning-hour" min="1" max="12" value="06">
+                                    <input type="number" id="morning-hour" min="1" max="12" value="06" onclick="openKeypadFor('morning-hour')" style="cursor:pointer;" title="Tap to change hour">
                                     <span class="time-sep">:</span>
-                                    <input type="number" id="morning-min" min="0" max="59" value="00">
+                                    <input type="number" id="morning-min" min="0" max="59" value="00" onclick="openKeypadFor('morning-min')" style="cursor:pointer;" title="Tap to change minute">
                                     <select id="morning-period"><option>AM</option><option>PM</option></select>
                                 </div>
                             </div>
@@ -207,8 +213,9 @@
                                 <label>Feed Amount (kg)</label>
                                 <div class="amount-input">
                                     <button class="small-step" onclick="adjustAmount('morning-amount', -0.1)">−</button>
-                                    <input type="number" id="morning-amount" value="2.0" step="0.1">
+                                    <input type="number" id="morning-amount" value="2.0" step="0.1" onclick="openKeypadFor('morning-amount')" style="cursor:pointer;" title="Tap to open Touch Keypad">
                                     <button class="small-step" onclick="adjustAmount('morning-amount', 0.1)">+</button>
+                                    <button type="button" class="keypad-trigger-btn" onclick="openKeypadFor('morning-amount')" title="Open Touch Keypad">⌨️</button>
                                 </div>
                             </div>
                         </div>
@@ -223,9 +230,9 @@
                             <div class="field">
                                 <label>Start Time</label>
                                 <div class="time-input">
-                                    <input type="number" id="midday-hour" min="1" max="12" value="12">
+                                    <input type="number" id="midday-hour" min="1" max="12" value="12" onclick="openKeypadFor('midday-hour')" style="cursor:pointer;" title="Tap to change hour">
                                     <span class="time-sep">:</span>
-                                    <input type="number" id="midday-min" min="0" max="59" value="00">
+                                    <input type="number" id="midday-min" min="0" max="59" value="00" onclick="openKeypadFor('midday-min')" style="cursor:pointer;" title="Tap to change minute">
                                     <select id="midday-period"><option>PM</option><option>AM</option></select>
                                 </div>
                             </div>
@@ -233,8 +240,9 @@
                                 <label>Feed Amount (kg)</label>
                                 <div class="amount-input">
                                     <button class="small-step" onclick="adjustAmount('midday-amount', -0.1)">−</button>
-                                    <input type="number" id="midday-amount" value="1.5" step="0.1">
+                                    <input type="number" id="midday-amount" value="1.5" step="0.1" onclick="openKeypadFor('midday-amount')" style="cursor:pointer;" title="Tap to open Touch Keypad">
                                     <button class="small-step" onclick="adjustAmount('midday-amount', 0.1)">+</button>
+                                    <button type="button" class="keypad-trigger-btn" onclick="openKeypadFor('midday-amount')" title="Open Touch Keypad">⌨️</button>
                                 </div>
                             </div>
                         </div>
@@ -265,9 +273,9 @@
                         <div class="dispatch-amount-wrap">
                             <div class="dispatch-amount-row">
                                 <button class="dispatch-step" onclick="adjustDispatch('feed',-0.5)">−</button>
-                                <div>
+                                <div onclick="openKeypadFor('feed-override')" style="cursor: pointer;" title="Tap to enter exact feed amount">
                                     <div class="dispatch-val-display feed-val" id="feed-dispatch-val">1.0</div>
-                                    <div class="dispatch-unit">kilograms (kg)</div>
+                                    <div class="dispatch-unit">kilograms (kg) <span style="font-size:0.68rem;color:var(--cyan);display:block;margin-top:2px;">⌨️ tap to edit</span></div>
                                 </div>
                                 <button class="dispatch-step" onclick="adjustDispatch('feed', 0.5)">+</button>
                             </div>
@@ -338,8 +346,9 @@
                         <div class="amount-input">
                             <button class="small-step" onclick="adjustThreshold(-5)">−</button>
                             <input type="number" id="water-threshold-input" class="wide" value="45" min="10" max="80" step="5"
-                                oninput="onThresholdTyped(this.value)">
+                                oninput="onThresholdTyped(this.value)" onclick="openKeypadFor('water-threshold-input')" style="cursor: pointer;" title="Tap to enter percentage">
                             <button class="small-step" onclick="adjustThreshold(5)">+</button>
+                            <button type="button" class="keypad-trigger-btn" onclick="openKeypadFor('water-threshold-input')" title="Open Touch Keypad">⌨️</button>
                             <span style="font-size:0.9rem;font-weight:700;color:var(--muted);margin-left:4px;">%</span>
                         </div>
                         <div style="margin-top:8px;font-size:0.72rem;color:var(--muted-2);font-weight:500;" id="threshold-liter-hint">= 2.25 L of the 5 L trough capacity</div>
@@ -356,6 +365,73 @@
             </div>
             <div class="modal-footer">
                 <button class="save-btn" onclick="saveWaterThreshold()">Save Threshold</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ════ Modal: Caretaker SMS Alert Settings ════ -->
+    <div class="modal-backdrop" id="caretaker-modal" onclick="onBackdropClick(event,'caretaker-modal')">
+        <div class="modal-box" style="max-width: 520px;">
+            <div class="modal-header">
+                <h3 id="caretaker-modal-title">📱 Caretaker SMS Alert Settings</h3>
+                <button class="modal-close" onclick="closeModal('caretaker-modal')">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="setting-card" style="margin: 0;">
+                    <div class="setting-card-header">
+                        <div class="setting-card-icon" style="background: rgba(78,204,163,0.12); border-color: rgba(78,204,163,0.25); color: var(--green);">📱</div>
+                        <div>
+                            <h3 style="font-size: 1rem; color: var(--text);">
+                                Registered Caretaker Mobile
+                                <span style="display: block; font-size: 0.72rem; color: var(--muted); font-weight: 500; margin-top: 2px;">
+                                    Outdoor ESP32 Gateway forwards all critical alerts to this phone
+                                </span>
+                            </h3>
+                        </div>
+                    </div>
+
+                    <p style="font-size: 0.78rem; color: var(--muted); margin-bottom: 16px; line-height: 1.6;">
+                        When ammonia (NH₃) exceeds 25 ppm, water falls below 30%, or abnormal feed intake occurs, the Central Control Unit transmits a 433 MHz LoRa alert packet to the outdoor gateway, which dispatches an automated SMS alert via its 4G LTE Cat-1 module.
+                    </p>
+
+                    <div class="field" style="margin-bottom: 16px;">
+                        <label style="display: block; font-size: 0.76rem; font-weight: 600; color: var(--text); margin-bottom: 6px;">
+                            Caretaker Mobile Number
+                        </label>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <input type="text" id="caretaker-phone-input"
+                                style="flex: 1; padding: 12px 14px; border-radius: 8px; background: rgba(15,23,42,0.8); border: 1px solid var(--border); color: var(--text); font-size: 1.05rem; font-weight: 600; letter-spacing: 0.5px; cursor: pointer;"
+                                placeholder="+639063948224 or 09063948224"
+                                onclick="openKeypadFor('caretaker-phone-input')" />
+                            <button type="button" class="keypad-trigger-btn" onclick="openKeypadFor('caretaker-phone-input')" title="Open Touch Keypad" style="height: 48px;">
+                                <span>⌨️</span> Keypad
+                            </button>
+                        </div>
+                        <small style="display: block; margin-top: 6px; font-size: 0.7rem; color: var(--muted-2);">
+                            Tap the blank or Keypad button to type using the touchscreen on-screen numpad.
+                        </small>
+                    </div>
+
+                    <div style="padding: 12px 14px; border-radius: var(--radius-sm); background: rgba(56,189,248,0.06); border: 1px solid rgba(56,189,248,0.2); margin-bottom: 16px;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="font-size: 0.72rem; color: var(--muted); font-weight: 600;">Cellular Modem:</span>
+                            <span style="font-size: 0.75rem; color: var(--cyan); font-weight: 700;" id="caretaker-carrier-status">Air780E LTE Cat-1 (Active)</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px;">
+                            <span style="font-size: 0.72rem; color: var(--muted); font-weight: 600;">Alert RF Protocol:</span>
+                            <span style="font-size: 0.75rem; color: var(--green); font-weight: 700;">433.0 MHz LoRa (SX1278)</span>
+                        </div>
+                    </div>
+
+                    <div style="display: flex; gap: 10px;">
+                        <button type="button" id="btn-send-test-sms" class="secondary-btn" style="flex: 1; padding: 12px 16px; border-radius: 8px; font-size: 0.85rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; background: rgba(56,189,248,0.18); border: 1px solid var(--cyan); color: var(--cyan); transition: all 0.2s;" onclick="window.sendTestSms()">
+                            <span id="btn-test-sms-icon">📤</span> <span id="btn-test-sms-label">Send Live Test SMS Now</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer" style="display: flex; justify-content: flex-end; align-items: center; padding: 16px 20px;">
+                <button type="button" class="save-btn" onclick="window.saveCaretakerPhone()">Save &amp; Sync to Gateway</button>
             </div>
         </div>
     </div>

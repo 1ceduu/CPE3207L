@@ -17,11 +17,36 @@ import {
     onRangeInput,
     onThresholdTyped,
     updateLivePenControl,
-    loadPenControlData
+    loadPenControlData,
+    loadCaretakerData,
+    saveCaretakerPhone,
+    sendTestSms
 } from './ui.js';
+import {
+    openKeypad,
+    openKeypadFor,
+    closeKeypad,
+    keypadClear,
+    keypadConfirm,
+    autoBindKeypad
+} from './keypad.js';
 
 export async function sendHardwareCommand(cmd) {
     console.log("[DASHBOARD] Sending hardware command:", cmd);
+    const upper = String(cmd).trim().toUpperCase();
+    if (upper === 'REFILL' || upper.startsWith('W 1') || upper.startsWith('WATER 1')) {
+        if (penData[state.currentPen]) {
+            penData[state.currentPen].refilling = true;
+            updateLivePenControl(state.currentPen);
+            renderDashboard();
+        }
+    } else if (upper.startsWith('W 0') || upper.startsWith('WATER 0') || upper === 'ESTOP') {
+        if (penData[state.currentPen]) {
+            penData[state.currentPen].refilling = false;
+            updateLivePenControl(state.currentPen);
+            renderDashboard();
+        }
+    }
     try {
         const res = await fetch('/api/command', {
             method: 'POST',
@@ -50,6 +75,15 @@ window.adjustDispatch = adjustDispatch;
 window.confirmDispatch = confirmDispatch;
 window.onRangeInput = onRangeInput;
 window.onThresholdTyped = onThresholdTyped;
+window.loadCaretakerData = loadCaretakerData;
+window.saveCaretakerPhone = saveCaretakerPhone;
+window.sendTestSms = sendTestSms;
+window.openKeypad = openKeypad;
+window.openKeypadFor = openKeypadFor;
+window.closeKeypad = closeKeypad;
+window.keypadClear = keypadClear;
+window.keypadConfirm = keypadConfirm;
+window.autoBindKeypad = autoBindKeypad;
 
 // Event wiring
 document.addEventListener("fullscreenchange", () => {
@@ -113,6 +147,7 @@ async function pollLiveTelemetry() {
                 // Update live metrics
                 penData[id].feedRemaining = sp.feedRemaining;
                 penData[id].waterLevel    = sp.waterLevel;
+                penData[id].refilling     = Boolean(sp.refilling);
                 penData[id].nh3           = sp.nh3;
                 penData[id].status        = sp.status;
                 penData[id].statusClass   = sp.statusClass;
@@ -173,4 +208,6 @@ setInterval(updateClock, 1000);
 setInterval(pollLiveTelemetry, 1000);
 updateClock();
 pollLiveTelemetry();
+loadCaretakerData();
 renderDashboard();
+autoBindKeypad();

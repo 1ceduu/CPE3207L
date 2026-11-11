@@ -1,0 +1,230 @@
+[
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "DESIGN AND DEVELOPMENT OF A KEYLESS LOCKER SYSTEM FOR RESIDENTIAL COMMUNITIES"
+        },
+        "replaceText": "INTEGRATED AUTOMATED FEEDING AND WATERING SYSTEM WITH CENTRALIZED DATA MONITORING FOR COMMERCIAL PIGGERIES"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Design and Development of a Keyless Locker System for Residential Communities"
+        },
+        "replaceText": "Integrated Automated Feeding and Watering System with Centralized Data Monitoring for Commercial Piggeries"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "GHEMARSON JOHN D. NACUA; REMY GABRIEL K. CORDERO; JUSTINE ANN U. CATALAN"
+        },
+        "replaceText": "VAUN MICHAEL C. PACE; PAUL ANDREW F. PARRAS; LORENZ ANTHONY L. SORIANO"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Dr. Antoniette M. Ca\u00f1ete"
+        },
+        "replaceText": "Engr. Alvin Joseph S. Macapagal"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Engr. Andre Kimberly Trish D. D\u2019Silva"
+        },
+        "replaceText": "Engr. Jan Dave Q. Campa\u00f1era"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Objective 1: Design and deploy a keyless locker system for Villa Lorena 1 Subdivision"
+        },
+        "replaceText": "Objective 1: Implement a programmable central control unit to manage main storage and automate the dispensing process"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "1. 14-compartment weather-resistant locker installed on-site"
+        },
+        "replaceText": "1. Motor-driven auger feed dispensing mechanism and main hopper assembly installed"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "2. Solenoid lock and door sensor on every compartment"
+        },
+        "replaceText": "2. Scheduled autonomous feed dispensing with gravimetric accuracy (>= 95% FDA)"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "3. Touchscreen kiosk with a barcode/QR scanner"
+        },
+        "replaceText": "3. Ultrasonic water level monitoring and automated solenoid refill control"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "4. Offline operation with cloud synchronization"
+        },
+        "replaceText": "4. Centralized RS-485 MODBUS RTU multi-drop wired communication network"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Objective 2: Develop a platform with mobile and on-site interfaces for secure locker access"
+        },
+        "replaceText": "Objective 2: Design individual feeder modules capable of monitoring feed consumption, water availability, and ammonia levels"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "5. Resident web application (resident accounts, parcel registration by tracking number or OTP, parcel status)"
+        },
+        "replaceText": "5. Individual feeder modules equipped with load cell instrumentation for feed consumption tracking"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "6. On-site kiosk application (courier drop-off, resident pickup with mobile number and PIN, cash-on-delivery payment)"
+        },
+        "replaceText": "6. Ultrasonic trough depth sensing and MQ-135 electrochemical ammonia (NH3) monitoring with baseline thresholds"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Objective 3: Implement a management dashboard for monitoring and managing locker usage"
+        },
+        "replaceText": "Objective 3: Develop a centralized touchscreen user interface for system monitoring, data acquisition, and historical logging"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "7. Resident account approval and management"
+        },
+        "replaceText": "7. Touchscreen dashboard interface for real-time telemetry display and pen status monitoring"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "8. Dashboard and live locker map"
+        },
+        "replaceText": "8. Feeding schedule configuration and manual override controls for feed and water dispensing"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "9. Reports and analytics with CSV and PDF export"
+        },
+        "replaceText": "9. Persistent historical data logging (SQLite database) with event records and analytics export"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Objective 4: Evaluate system performance based on user feedback"
+        },
+        "replaceText": "Objective 4: Integrate and validate a multi-channel alert system with remote notifications and evaluate operational improvement"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "10. System performance evaluation (integration, alpha and beta testing, and user acceptance survey)"
+        },
+        "replaceText": "10. Multi-channel alert pipeline (local dashboard and LoRa-GSM SMS notifications) and system performance evaluation (UAT, response latency, and labor reduction assessment)"
+      }
+    }
+  }
+]

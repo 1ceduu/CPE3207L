@@ -178,8 +178,9 @@
                         <div class="amount-input">
                             <button class="small-step" onclick="adjustThreshold(-5)">−</button>
                             <input type="number" id="water-threshold-input" class="wide" value="40" min="10" max="80" step="5"
-                                oninput="onThresholdTyped(this.value)">
+                                oninput="onThresholdTyped(this.value)" onclick="openKeypadFor('water-threshold-input')" style="cursor: pointer;" title="Tap to enter percentage">
                             <button class="small-step" onclick="adjustThreshold(5)">+</button>
+                            <button type="button" class="keypad-trigger-btn" onclick="openKeypadFor('water-threshold-input')" title="Open Touch Keypad">⌨️</button>
                             <span style="font-size:0.9rem;font-weight:700;color:var(--muted);margin-left:4px;">%</span>
                         </div>
                         <div style="margin-top:8px;font-size:0.72rem;color:var(--muted-2);font-weight:500;" id="threshold-liter-hint">= 2.00 L of the 5 L trough capacity</div>
@@ -219,9 +220,9 @@
                             <div class="field">
                                 <label>Start Time</label>
                                 <div class="time-input">
-                                    <input type="number" id="morning-hour" min="1" max="12" value="06">
+                                    <input type="number" id="morning-hour" min="1" max="12" value="06" onclick="openKeypadFor('morning-hour')" style="cursor:pointer;" title="Tap to change hour">
                                     <span class="time-sep">:</span>
-                                    <input type="number" id="morning-min" min="0" max="59" value="00">
+                                    <input type="number" id="morning-min" min="0" max="59" value="00" onclick="openKeypadFor('morning-min')" style="cursor:pointer;" title="Tap to change minute">
                                     <select id="morning-period"><option>AM</option><option>PM</option></select>
                                 </div>
                             </div>
@@ -229,8 +230,9 @@
                                 <label>Feed Amount (kg)</label>
                                 <div class="amount-input">
                                     <button class="small-step" onclick="adjustAmount('morning-amount', -0.1)">−</button>
-                                    <input type="number" id="morning-amount" value="2.0" step="0.1">
+                                    <input type="number" id="morning-amount" value="2.0" step="0.1" onclick="openKeypadFor('morning-amount')" style="cursor:pointer;" title="Tap to open Touch Keypad">
                                     <button class="small-step" onclick="adjustAmount('morning-amount', 0.1)">+</button>
+                                    <button type="button" class="keypad-trigger-btn" onclick="openKeypadFor('morning-amount')" title="Open Touch Keypad">⌨️</button>
                                 </div>
                             </div>
                         </div>
@@ -245,9 +247,9 @@
                             <div class="field">
                                 <label>Start Time</label>
                                 <div class="time-input">
-                                    <input type="number" id="midday-hour" min="1" max="12" value="12">
+                                    <input type="number" id="midday-hour" min="1" max="12" value="12" onclick="openKeypadFor('midday-hour')" style="cursor:pointer;" title="Tap to change hour">
                                     <span class="time-sep">:</span>
-                                    <input type="number" id="midday-min" min="0" max="59" value="00">
+                                    <input type="number" id="midday-min" min="0" max="59" value="00" onclick="openKeypadFor('midday-min')" style="cursor:pointer;" title="Tap to change minute">
                                     <select id="midday-period"><option>PM</option><option>AM</option></select>
                                 </div>
                             </div>
@@ -255,8 +257,9 @@
                                 <label>Feed Amount (kg)</label>
                                 <div class="amount-input">
                                     <button class="small-step" onclick="adjustAmount('midday-amount', -0.1)">−</button>
-                                    <input type="number" id="midday-amount" value="1.5" step="0.1">
+                                    <input type="number" id="midday-amount" value="1.5" step="0.1" onclick="openKeypadFor('midday-amount')" style="cursor:pointer;" title="Tap to open Touch Keypad">
                                     <button class="small-step" onclick="adjustAmount('midday-amount', 0.1)">+</button>
+                                    <button type="button" class="keypad-trigger-btn" onclick="openKeypadFor('midday-amount')" title="Open Touch Keypad">⌨️</button>
                                 </div>
                             </div>
                         </div>
@@ -287,9 +290,9 @@
                         <div class="dispatch-amount-wrap">
                             <div class="dispatch-amount-row">
                                 <button class="dispatch-step" onclick="adjustDispatch('feed',-0.5)">−</button>
-                                <div>
+                                <div onclick="openKeypadFor('feed-override')" style="cursor: pointer;" title="Tap to enter exact feed amount">
                                     <div class="dispatch-val-display feed-val" id="feed-dispatch-val">1.0</div>
-                                    <div class="dispatch-unit">kilograms (kg)</div>
+                                    <div class="dispatch-unit">kilograms (kg) <span style="font-size:0.68rem;color:var(--cyan);display:block;margin-top:2px;">⌨️ tap to edit</span></div>
                                 </div>
                                 <button class="dispatch-step" onclick="adjustDispatch('feed', 0.5)">+</button>
                             </div>

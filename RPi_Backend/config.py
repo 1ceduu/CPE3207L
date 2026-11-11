@@ -49,7 +49,10 @@ DEFAULT_REFILL_THRESHOLD  = 40       # Default auto-refill at 40% (2.0 L)
 MIN_REFILL_THRESHOLD      = 10       # Dashboard slider minimum
 MAX_REFILL_THRESHOLD      = 80       # Dashboard slider maximum
 CRITICAL_WATER_PCT        = 30       # Critical alert below 30% (1.5 L)
-WATER_REFILL_TIMEOUT_S    = 300      # 5 min timeout after refill command
+WATER_REFILL_TIMEOUT_S    = 45       # Inactivity timeout: triggers if no water rise occurs for 45s
+FEED_GATE_TIMEOUT_S       = 20       # Inactivity timeout: triggers if no feed weight rise occurs for 20s
+SIGNIFICANT_WATER_DELTA_PCT = 1.5    # Minimum % water rise to restart the refill timeout timer
+SIGNIFICANT_FEED_DELTA_G    = 2.0    # Minimum grams feed rise to restart the feeding stall timer
 
 # ──────────────────────────────────────────────────────────────────────
 # Air Quality / NH3 Thresholds (Section7.tex — ammonia bands)

@@ -83,6 +83,60 @@ def on_telemetry_reading(pen_id, weight_g, water_pct, nh3_ppm):
 
 
 # ──────────────────────────────────────────────────────────────────────
+# Interactive Terminal Input Thread (SMS Test & Hardware Commands)
+# ──────────────────────────────────────────────────────────────────────
+def terminal_input_thread(stop_event):
+    """
+    Allows typing 'SMS', 'ALERT <1..11>', 'D 100', 'REFILL', etc. directly
+    into the Raspberry Pi terminal while main.py is running.
+    """
+    time.sleep(1.5)
+    logger.info("Interactive terminal ready: type 'SMS' or 'ALERT 2' to test LoRa-SMS, or 'D 100' / 'REFILL' for Feeder commands.")
+    while not stop_event.is_set():
+        try:
+            cmd = input().strip()
+            if not cmd:
+                continue
+            upper = cmd.upper()
+            if upper == "SMS" or upper.startswith("ALERT"):
+                parts = upper.split()
+                code = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 2
+                code_to_type = {
+                    1: ('nh3_warning', 'warning', 'Ammonia elevated (22.0 ppm >= 20 ppm).'),
+                    2: ('nh3_critical', 'critical', 'Ammonia CRITICAL (26.5 ppm >= 25 ppm). Inspect ventilation/pen.'),
+                    3: ('water_low', 'warning', 'Water below refill threshold (35.0% < 40%). Refilling.'),
+                    4: ('water_critical', 'critical', 'Water level critically low (24.0% < 30% / 1.5L).'),
+                    5: ('water_timeout', 'critical', 'Water refill timeout (> 1 min). Solenoid closed for safety.'),
+                    6: ('feed_deviation', 'warning', 'Feed intake below 2-sigma baseline.'),
+                    7: ('feed_consecutive_drop', 'warning', 'Feed intake dropped >= 20% for 2 consecutive sessions.'),
+                    8: ('overconsumption', 'warning', 'Feed intake exceeded 2-sigma baseline.'),
+                    9: ('feed_critical_drop', 'critical', 'Feed intake CRITICAL drop (>= 30% below baseline).'),
+                    10: ('fda_recalibration', 'warning', 'Feed Dispensing Accuracy low (< 95%). Recalibrate auger.'),
+                    11: ('system_fault', 'critical', 'System/Node hardware fault detected.'),
+                    12: ('feed_timeout', 'critical', 'Feed Gate Solenoid timeout (> 20s). Solenoid closed to prevent overheating.'),
+                }
+                atype, sev, msg = code_to_type.get(code, ('nh3_critical', 'critical', f'Manual Test Alert (Code {code})'))
+                alert_id = database.log_alert(pen_id=1, alert_type=atype, severity=sev, message=msg)
+                alert_dict = {
+                    'id': alert_id or int(time.time()) % 10000,
+                    'pen_id': 1,
+                    'alert_type': atype,
+                    'type': atype,
+                    'severity': sev,
+                    'message': msg,
+                    'timestamp': time.strftime("%Y-%m-%d %H:%M:%S")
+                }
+                print(f"\n>>> [MANUAL SMS TEST] Triggering Code {code} ({atype}) over 433 MHz LoRa...")
+                alert_service.process_alert(alert_dict)
+            else:
+                poller.send_usb_command(cmd)
+        except (EOFError, KeyboardInterrupt):
+            break
+        except Exception as e:
+            logger.error("Terminal input error: %s", e)
+
+
+# ──────────────────────────────────────────────────────────────────────
 # Main
 # ──────────────────────────────────────────────────────────────────────
 def main():
@@ -160,6 +214,13 @@ def main():
         name='alert_service', daemon=True
     )
     threads.append(('Alert Service', t_alerts))
+
+    # Interactive Terminal Input (SMS / Hardware Commands)
+    t_input = threading.Thread(
+        target=terminal_input_thread, args=(stop_event,),
+        name='terminal_input', daemon=True
+    )
+    threads.append(('Terminal Input', t_input))
 
     for name, t in threads:
         t.start()

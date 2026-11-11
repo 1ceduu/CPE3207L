@@ -1,0 +1,182 @@
+[
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Objective 1: Implement a programmable central control unit to manage main storage and automate the dispensing process"
+        },
+        "replaceText": "Objective 1: Implement a programmable central unit to manage storage and automate dispensing"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "1. Motor-driven auger feed dispensing mechanism and main hopper assembly installed"
+        },
+        "replaceText": "1. Motor-driven auger dispenser and feed hopper assembly installed"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "2. Scheduled autonomous feed dispensing with gravimetric accuracy (>= 95% FDA)"
+        },
+        "replaceText": "2. Autonomous scheduled feed dispensing with >= 95% gravimetric accuracy (FDA)"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "3. Ultrasonic water level monitoring and automated solenoid refill control"
+        },
+        "replaceText": "3. Ultrasonic water level monitoring and automated solenoid refill control"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "4. Centralized RS-485 MODBUS RTU multi-drop wired communication network"
+        },
+        "replaceText": "4. RS-485 MODBUS RTU multi-drop wired communication network"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Objective 2: Design individual feeder modules capable of monitoring feed consumption, water availability, and ammonia levels"
+        },
+        "replaceText": "Objective 2: Design individual feeder modules for consumption, water, and ammonia monitoring"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "5. Individual feeder modules equipped with load cell instrumentation for feed consumption tracking"
+        },
+        "replaceText": "5. Feeder modules with load cell instrumentation for feed consumption tracking"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "6. Ultrasonic trough depth sensing and MQ-135 electrochemical ammonia (NH3) monitoring with baseline thresholds"
+        },
+        "replaceText": "6. Ultrasonic water depth sensing and MQ-135 ammonia (NH3) monitoring with baselines"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Objective 3: Develop a centralized touchscreen user interface for system monitoring, data acquisition, and historical logging"
+        },
+        "replaceText": "Objective 3: Develop a centralized touchscreen user interface for monitoring and logging"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "7. Touchscreen dashboard interface for real-time telemetry display and pen status monitoring"
+        },
+        "replaceText": "7. Touchscreen dashboard for real-time telemetry display and pen status monitoring"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "8. Feeding schedule configuration and manual override controls for feed and water dispensing"
+        },
+        "replaceText": "8. Feeding schedule configuration and manual override controls for feed and water"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "9. Reports and analytics with CSV and PDF export"
+        },
+        "replaceText": "9. Persistent SQLite data logging with event records and analytics export"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "9. Persistent historical data logging (SQLite database) with event records and analytics export"
+        },
+        "replaceText": "9. Persistent SQLite data logging with event records and analytics export"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "Objective 4: Integrate and validate a multi-channel alert system with remote notifications and evaluate operational improvement"
+        },
+        "replaceText": "Objective 4: Integrate and validate multi-channel alerts and evaluate system performance"
+      }
+    }
+  },
+  {
+    "op": "raw",
+    "raw_request": {
+      "replaceAllText": {
+        "containsText": {
+          "matchCase": true,
+          "text": "10. Multi-channel alert pipeline (local dashboard and LoRa-GSM SMS notifications) and system performance evaluation (UAT, response latency, and labor reduction assessment)"
+        },
+        "replaceText": "10. Multi-channel alerts (dashboard and LoRa-GSM SMS) and performance evaluation (UAT, latency, and labor reduction)"
+      }
+    }
+  }
+]
