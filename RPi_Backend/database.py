@@ -420,13 +420,43 @@ def acknowledge_alert(alert_id):
         )
 
 
-def get_unsent_alerts():
-    """Get alerts that have not been sent via SMS/LoRa."""
+def get_unsent_alerts(max_age_minutes=10):
+    """
+    Get recent unsent anomaly alerts (within max_age_minutes) and deduplicate by
+    (pen_id, alert_type) so restarts never dump a bulk backlog of stale SMS messages.
+    Older stale alerts and non-actionable 'status'/'info' logs are automatically marked sent.
+    """
     with get_db() as conn:
+        # Mark stale unsent alerts or routine status logs as already handled
+        conn.execute(
+            "UPDATE alerts SET sms_sent = 1 "
+            "WHERE sms_sent = 0 AND ("
+            "  LOWER(severity) IN ('status', 'info') OR "
+            "  timestamp < datetime('now', 'localtime', ?)"
+            ")",
+            (f'-{int(max_age_minutes)} minutes',)
+        )
         rows = conn.execute(
-            "SELECT * FROM alerts WHERE sms_sent = 0 ORDER BY timestamp ASC"
+            "SELECT * FROM alerts WHERE sms_sent = 0 ORDER BY timestamp DESC"
         ).fetchall()
-    return [dict(r) for r in rows]
+
+        seen_keys = set()
+        selected = []
+        dup_ids = []
+        for r in rows:
+            d = dict(r)
+            key = (d['pen_id'], d['alert_type'])
+            if key in seen_keys:
+                dup_ids.append((d['id'],))
+            else:
+                seen_keys.add(key)
+                selected.append(d)
+
+        if dup_ids:
+            conn.executemany("UPDATE alerts SET sms_sent = 1 WHERE id = ?", dup_ids)
+
+    selected.reverse()
+    return selected
 
 
 def mark_alert_sms_sent(alert_id):

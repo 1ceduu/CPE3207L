@@ -141,12 +141,22 @@ def parse_json_telemetry_line(line: str, port_name: str):
         water_pct = float(t.get("water_pct", 0.0))
         nh3_ppm = float(t.get("nh3_ppm", 0.0))
         refilling = bool(t.get("refilling", False))
+        dispensing = bool(t.get("dispensing", False))
+        dispensed_g = float(t.get("dispensed_g", 0.0))
+        target_g = int(float(t.get("target_g", 0)))
+        water_fault = bool(t.get("water_fault", False))
+        feed_fault = bool(t.get("feed_fault", False))
         return {
             'pen_id': pen_id,
             'weight_g': round(weight_g, 1),
             'nh3_ppm': round(nh3_ppm, 1),
             'water_pct': round(water_pct, 1),
             'refilling': refilling,
+            'dispensing': dispensing,
+            'dispensed_g': round(dispensed_g, 1),
+            'target_g': target_g,
+            'water_fault': water_fault,
+            'feed_fault': feed_fault,
             'source': f'USB Serial ({port_name})'
         }
 
@@ -370,6 +380,16 @@ def _process_reading(reading):
 
     with _latest_lock:
         _latest[pen_id] = reading
+
+    # Synchronize hardware-reported actuator fault latches with Command Service
+    try:
+        import command_service
+        if 'water_fault' in reading:
+            command_service.set_water_fault_latched(pen_id, bool(reading['water_fault']))
+        if 'feed_fault' in reading:
+            command_service.set_feed_fault_latched(pen_id, bool(reading['feed_fault']))
+    except Exception:
+        pass
 
     if _on_new_reading_callback:
         try:

@@ -4,17 +4,37 @@
 \addvspace {10\p@ }
 \contentsline {table}{\numberline {4.1}{\ignorespaces System Performance Verification Matrix and Test Parameters}}{56}{table.caption.33}%
 \contentsline {table}{\numberline {4.2}{\ignorespaces Feed Dispensing Accuracy (FDA) Evaluation Across 30 Calibration Trials (Test 1.1)}}{57}{table.caption.34}%
-\contentsline {table}{\numberline {4.3}{\ignorespaces Automated Schedule Execution and Dispatch Timing Verification (Test 1.2)}}{57}{table.caption.35}%
-\contentsline {table}{\numberline {4.4}{\ignorespaces Load Cell Static Calibration, Accuracy, and Linearity Analysis (Test 2.1)}}{58}{table.caption.36}%
-\contentsline {table}{\numberline {4.5}{\ignorespaces Water Level Ultrasonic Sensor Accuracy vs. Manual Dipstick Reference (Test 2.2)}}{59}{table.caption.37}%
-\contentsline {table}{\numberline {4.6}{\ignorespaces Automatic Water Refill Response at $<40\%$ (2.0\,L) Threshold}}{59}{table.caption.38}%
-\contentsline {table}{\numberline {4.7}{\ignorespaces MQ-135 Sensor 48-Hour Burn-in and Baseline Resistance Stabilization (Test 2.3)}}{59}{table.caption.39}%
-\contentsline {table}{\numberline {4.8}{\ignorespaces Controlled Ammonia Exposure and Threshold Categorization (Test 2.3)}}{59}{table.caption.40}%
-\contentsline {table}{\numberline {4.9}{\ignorespaces Data Display Latency and 72-Hour Continuous Operation Metrics (Test 3.1 \& 3.3)}}{60}{table.caption.41}%
-\contentsline {table}{\numberline {4.10}{\ignorespaces Caretaker and Owner User Acceptance Testing (UAT) Questionnaire (Test 3.4)}}{61}{table.caption.42}%
-\contentsline {table}{\numberline {4.11}{\ignorespaces Alert Response Accuracy (ARA) Under 20 Induced Anomaly Trials (Test 4.1)}}{61}{table.caption.43}%
-\contentsline {table}{\numberline {4.12}{\ignorespaces Remote Alert Notification Pipeline Latency and SMS Delivery (Test 4.2 \& 4.3)}}{62}{table.caption.44}%
-\contentsline {table}{\numberline {4.13}{\ignorespaces Comparative Time-and-Motion Analysis: Manual vs. Automated Workflow (Test 4.5)}}{62}{table.caption.45}%
+\contentsline {table}{\numberline {4.3}{\ignorespaces Automated Schedule Execution and Dispatch Timing Verification (Test 1.2)}}{58}{table.caption.36}%
+\contentsline {table}{\numberline {4.4}{\ignorespaces Load Cell Static Calibration, Accuracy, and Linearity Analysis Across 3 Modules (Test 2.1)}}{59}{table.caption.38}%
+\contentsline {table}{\numberline {4.5}{\ignorespaces Water Level Ultrasonic Sensor Accuracy vs. Manual Dipstick Reference Across 3 Modules (Test 2.2)}}{61}{table.caption.40}%
+\contentsline {table}{\numberline {4.6}{\ignorespaces Automatic Water Refill Response at $<40\%$ (2.0\,L) Threshold Across 30 Cycles (Test 2.2 \& Obj. 1)}}{62}{table.caption.42}%
+\contentsline {table}{\numberline {4.7}{\ignorespaces Manual Water Override Dispatch Verification on Dashboard Screen 5 (3 Modules $\times $ 10 Trials)}}{64}{table.caption.44}%
+\contentsline {table}{\numberline {4.8}{\ignorespaces MQ-135 Sensor 48-Hour Burn-in and Baseline Resistance Stabilization (Test 2.3)}}{65}{table.caption.47}%
+\contentsline {table}{\numberline {4.9}{\ignorespaces Controlled Ammonia Exposure and Threshold Categorization (Test 2.3)}}{66}{table.caption.50}%
+\contentsline {table}{\numberline {4.10}{\ignorespaces Field Validation: Ammonia Mitigation Across Pen Cleaning and Ventilation (Test 2.4)}}{67}{table.caption.53}%
+\contentsline {table}{\numberline {4.11}{\ignorespaces Data Display Latency, 72-Hour System Uptime, and Database Completeness (Test 3.1 \& Test 3.3)}}{68}{table.caption.55}%
+\contentsline {table}{\numberline {4.12}{\ignorespaces Caretaker and Owner User Acceptance Testing (UAT) Questionnaire (Test 3.4)}}{70}{table.caption.57}%
+\contentsline {table}{\numberline {4.13}{\ignorespaces Alert Response Accuracy (ARA) Evaluation Across 20 Induced Health and Environmental Anomalies (Test 4.1)}}{71}{table.caption.58}%
+\contentsline {table}{\numberline {4.14}{\ignorespaces Remote LoRa-to-GSM Alert Notification Pipeline Latency and Delivery Rate (Test 4.2 \& Test 4.3)}}{72}{table.caption.60}%
+\contentsline {table}{\numberline {4.15}{\ignorespaces Caretaker Manual Labor Reduction (MLR) Evaluation Across Routine Tasks (Test 4.5)}}{73}{table.caption.62}%
 \addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\contentsline {table}{\numberline {M.1}{\ignorespaces Physical, Mechanical, and Enclosure Specifications}}{136}{table.caption.65}%
+\contentsline {table}{\numberline {M.2}{\ignorespaces Physical and Volumetric Dimensions}}{136}{table.caption.66}%
+\contentsline {table}{\numberline {M.3}{\ignorespaces Hardware Specifications}}{137}{table.caption.67}%
+\contentsline {table}{\numberline {M.4}{\ignorespaces Software Specifications}}{138}{table.caption.68}%
+\contentsline {table}{\numberline {M.5}{\ignorespaces Operating Parameters, Security and Data Protection}}{139}{table.caption.69}%
 \addvspace {10\p@ }
 \addvspace {10\p@ }

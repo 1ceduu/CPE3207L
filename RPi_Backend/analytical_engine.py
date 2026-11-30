@@ -32,61 +32,97 @@ import database
 
 logger = logging.getLogger(__name__)
 
-# Cooldown (seconds) before re-triggering the exact same ongoing alert for a pen
-# Prevents 1 Hz MODBUS polling from flooding SQLite and SMS while an anomaly persists.
-# Escalations (e.g. warning -> critical) bypass the cooldown immediately.
-ALERT_COOLDOWN_S = getattr(config, 'ALERT_COOLDOWN_S', 300.0)
+# State-Latched Incident Tracking with Hysteresis Recovery
+# Replaces repeating 5-minute alert timers so each anomaly episode logs 1 alert and sends 1 SMS
+# (plus 1 immediate escalation SMS if Warning -> Critical). Suppresses duplicates until recovery
+# past hysteresis deadband for HYSTERESIS_STREAK consecutive readings or explicit caretaker restore.
+HYSTERESIS_STREAK = 3
+NH3_RECOVERY_PPM = 18.0  # 2.0 ppm below NH3_WARNING_PPM (20 ppm)
 
 _cooldown_lock = threading.Lock()
-# Key: (pen_id, category) -> {'alert_type': str, 'severity': str, 'timestamp': float}
+# Key: (pen_id, category) -> {
+#     'alert_type': str, 'severity': str, 'max_sev_code': int,
+#     'timestamp': float, 'acknowledged': bool, 'normal_streak': int
+# }
 _active_alert_state = {}
+
+
+def _sev_rank(sev_str):
+    return 3 if str(sev_str).lower() == 'critical' else 2
 
 
 def _should_emit_alert(pen_id, category, alert_dict):
     """
-    Deduplicate continuous 1 Hz sensor alerts per (pen_id, category).
-    Emits immediately if:
-      - No prior active alert in this category, OR
-      - Alert severity escalated (e.g. warning -> critical), OR
-      - ALERT_COOLDOWN_S (default 300s) has elapsed since last emission.
+    State-latched deduplication per (pen_id, category):
+      - Emits ONCE when a new anomaly episode begins.
+      - Emits ONCE more if severity escalates (Warning -> Critical).
+      - Suppresses all duplicate alerts and SMS while condition persists (no periodic spam).
     """
     now = time.time()
     key = (pen_id, category)
+    new_rank = _sev_rank(alert_dict.get('severity', 'warning'))
     with _cooldown_lock:
         prev = _active_alert_state.get(key)
         if prev is None:
             _active_alert_state[key] = {
                 'alert_type': alert_dict['type'],
                 'severity': alert_dict['severity'],
-                'timestamp': now
+                'max_sev_code': new_rank,
+                'timestamp': now,
+                'acknowledged': False,
+                'normal_streak': 0
             }
             return True
 
-        # Immediate trigger if severity escalated to critical
-        if prev['severity'] != 'critical' and alert_dict['severity'] == 'critical':
-            _active_alert_state[key] = {
-                'alert_type': alert_dict['type'],
-                'severity': alert_dict['severity'],
-                'timestamp': now
-            }
-            return True
+        # Reset normal recovery counter since condition is still anomalous
+        prev['normal_streak'] = 0
 
-        # Re-emit if cooldown period elapsed and condition still persists
-        if (now - prev['timestamp']) >= ALERT_COOLDOWN_S:
+        # Immediate trigger ONLY if severity escalated (e.g. warning -> critical)
+        if new_rank > prev.get('max_sev_code', 2):
             _active_alert_state[key] = {
                 'alert_type': alert_dict['type'],
                 'severity': alert_dict['severity'],
-                'timestamp': now
+                'max_sev_code': new_rank,
+                'timestamp': now,
+                'acknowledged': False,
+                'normal_streak': 0
             }
             return True
 
         return False
 
 
+def _record_normal_reading(pen_id, category):
+    """Clear alert state only after HYSTERESIS_STREAK consecutive normal readings."""
+    key = (pen_id, category)
+    with _cooldown_lock:
+        prev = _active_alert_state.get(key)
+        if prev is None:
+            return
+        prev['normal_streak'] = prev.get('normal_streak', 0) + 1
+        if prev['normal_streak'] >= HYSTERESIS_STREAK:
+            _active_alert_state.pop(key, None)
+
+
 def _clear_alert_state(pen_id, category):
-    """Reset alert cooldown state when sensor reading returns to normal band."""
+    """Immediately reset alert latch state (used on explicit caretaker restore)."""
     with _cooldown_lock:
         _active_alert_state.pop((pen_id, category), None)
+
+
+def acknowledge_incident(pen_id, category):
+    """Mark an ongoing incident acknowledged so UI banners clear while sensor settles."""
+    with _cooldown_lock:
+        inc = _active_alert_state.get((pen_id, category))
+        if inc:
+            inc['acknowledged'] = True
+
+
+def is_incident_active(pen_id, category):
+    """Return True if an unacknowledged anomaly episode is currently active."""
+    with _cooldown_lock:
+        inc = _active_alert_state.get((pen_id, category))
+        return bool(inc and not inc.get('acknowledged', False))
 
 
 def check_feed_anomaly(pen_id, current_consumption_g):
@@ -344,27 +380,32 @@ def process_reading(pen_id, weight_g, water_pct, nh3_ppm):
         database.set_anomaly_detection_active(pen_id, True)
         logger.info(f"Auto-enabled feed anomaly detection for Pen {pen_id} (14 sessions reached)")
 
-    # 1. Check Water Level
+    # 1. Check Water Level (with hysteresis recovery + fault lockout awareness)
     water_alert, needs_refill = check_water_level(pen_id, water_pct)
+    refill_threshold = (
+        pen_cfg.get('water_refill_threshold', config.DEFAULT_REFILL_THRESHOLD)
+        if pen_cfg else config.DEFAULT_REFILL_THRESHOLD
+    )
     if water_alert:
         if _should_emit_alert(pen_id, 'water', water_alert):
             persisted_alerts.append(_persist_and_format_alert(pen_id, water_alert))
             if needs_refill:
                 try:
                     import command_service
-                    command_service.dispatch_water_refill(pen_id)
+                    if not command_service.is_water_fault_latched(pen_id):
+                        command_service.dispatch_water_refill(pen_id, manual=False)
                 except Exception as e:
                     logger.debug(f"Auto-refill dispatch skipped: {e}")
-    else:
-        _clear_alert_state(pen_id, 'water')
+    elif water_pct >= min(98.0, float(refill_threshold) + 3.0):
+        _record_normal_reading(pen_id, 'water')
 
-    # 2. Check Air Quality (Ammonia NH3)
+    # 2. Check Air Quality (Ammonia NH3) with 2.0 ppm hysteresis deadband (<= 18.0 ppm clears latch)
     air_alert = check_air_quality(pen_id, nh3_ppm)
     if air_alert:
         if _should_emit_alert(pen_id, 'air', air_alert):
             persisted_alerts.append(_persist_and_format_alert(pen_id, air_alert))
-    else:
-        _clear_alert_state(pen_id, 'air')
+    elif nh3_ppm <= NH3_RECOVERY_PPM:
+        _record_normal_reading(pen_id, 'air')
 
     return persisted_alerts
 

@@ -16,6 +16,7 @@ Features:
 """
 
 import os
+import re
 import sys
 import glob
 import json
@@ -206,6 +207,14 @@ def get_or_create_pen_state(pen_id):
         "name": name,
         "feedRemaining": 0.0,
         "waterLevel": 0,
+        "refilling": False,
+        "dispensing": False,
+        "dispensedGrams": 0.0,
+        "targetGrams": 0,
+        "waterFault": False,
+        "feedFault": False,
+        "nh3AlertActive": False,
+        "waterAlertActive": False,
         "nh3": 0.0,
         "status": "Connecting...",
         "statusClass": "normal",
@@ -232,12 +241,20 @@ def get_or_create_pen_state(pen_id):
 
 LORA_PIN_RST       = 25
 MIN_LORA_TX_GAP_S  = 6.0
-ALERT_COOLDOWN_S   = 300.0  # 5-minute cooldown per (pen_id, category) unless escalated
+HYSTERESIS_STREAK  = 3      # Consecutive normal readings required to clear an incident latch
 
 _lora_tx_instance  = None
 _lora_tx_lock      = threading.Lock()
 _last_lora_tx_time = 0.0
-_alert_cooldowns   = {}     # (pen_id, category) -> (last_ts, last_severity_code)
+# State-Latched Incident Tracker:
+# Key: (pen_id, category) -> {
+#     "active": bool,
+#     "max_severity": int (2=warning, 3=critical),
+#     "first_ts": float,
+#     "acknowledged": bool,
+#     "normal_streak": int,
+# }
+_incident_state    = {}
 
 
 class EmbeddedSX1278Tx:
@@ -424,9 +441,110 @@ def dispatch_phone_update_lora(phone_str):
     return clean
 
 
+def log_status_event(pen_id, text):
+    """Logs a quiet status/resolution event to SQLite & UI Alert Log without transmitting an anomaly SMS."""
+    timestamp_str = time.strftime("%Y-%m-%d %H:%M:%S")
+    time_display = time.strftime("%I:%M %p")
+    try:
+        with get_db() as conn:
+            conn.execute(
+                "INSERT INTO alerts (pen_id, alert_type, severity, message, timestamp) VALUES (?, 'status', 'status', ?, ?)",
+                (pen_id, text, timestamp_str)
+            )
+            conn.commit()
+    except Exception:
+        pass
+
+    if pen_id in active_pens:
+        pen = active_pens[pen_id]
+        if not pen["alerts"] or pen["alerts"][0]["text"] != text:
+            pen["alerts"].insert(0, {
+                "time": time_display,
+                "type": "status",
+                "text": text
+            })
+            if len(pen["alerts"]) > 20:
+                pen["alerts"].pop()
+
+
+def record_normal_reading(pen_id, category, recovery_msg=None):
+    """
+    Applies hysteresis clearing: requires HYSTERESIS_STREAK (3) consecutive normal readings
+    before clearing an active incident latch so threshold jitter never causes SMS chatter.
+    """
+    key = (pen_id, category)
+    inc = _incident_state.get(key)
+    if not inc or not inc.get("active"):
+        return
+
+    inc["normal_streak"] = inc.get("normal_streak", 0) + 1
+    if inc["normal_streak"] >= HYSTERESIS_STREAK:
+        _incident_state.pop(key, None)
+        if recovery_msg:
+            log_status_event(pen_id, recovery_msg)
+        if pen_id in active_pens:
+            if category == "nh3":
+                active_pens[pen_id]["nh3AlertActive"] = False
+            elif category == "water":
+                active_pens[pen_id]["waterAlertActive"] = False
+
+
+def restore_pen_anomaly(pen_id, target):
+    """
+    Caretaker-confirmed resolution handler called from Dashboard 'Restore Auto-Features' buttons.
+    Unlatches faults on both backend and ESP32 and logs confirmation.
+    """
+    target = str(target).lower().strip()
+    actions = []
+
+    with state_lock:
+        pen = get_or_create_pen_state(pen_id)
+        if target in ("water", "all"):
+            pen["waterFault"] = False
+            pen["waterAlertActive"] = False
+            _incident_state.pop((pen_id, "water_timeout"), None)
+            _incident_state.pop((pen_id, "water"), None)
+            log_status_event(pen_id, "Caretaker confirmed water source refilled — auto-refilling restored")
+            actions.append("water")
+
+        if target in ("feed", "all"):
+            pen["feedFault"] = False
+            _incident_state.pop((pen_id, "feed_timeout"), None)
+            log_status_event(pen_id, "Caretaker confirmed hopper refilled/cleared — scheduled feeding restored")
+            actions.append("feed")
+
+        if target in ("nh3", "air", "all"):
+            inc = _incident_state.get((pen_id, "nh3"))
+            if inc:
+                inc["acknowledged"] = True
+            pen["nh3AlertActive"] = False
+            log_status_event(pen_id, "Caretaker confirmed pen cleaned/ventilated — ammonia alert acknowledged")
+            actions.append("nh3")
+
+    # Dispatch hardware unlatch command to ESP32 outside state_lock
+    if target == "all":
+        send_esp32_command("RESET")
+    elif target == "water":
+        send_esp32_command("RESTORE_WATER")
+    elif target == "feed":
+        send_esp32_command("RESTORE_FEED")
+
+    return actions
+
+
 def add_alert_to_pen(pen_id, alert_type, text, alert_code=None, category=None, force_lora=False, target_phone=None):
-    """Adds an alert to in-memory state, persists to SQLite, and transmits over 433 MHz LoRa to GSM Gateway."""
-    # Infer manuscript alert code (1..11) if not explicitly provided
+    """
+    State-Latched Incident Engine:
+      - Logs and dispatches EXACTLY 1 alert & 1 LoRa-SMS per anomaly episode.
+      - Allows 1 immediate escalation alert/SMS if severity worsens (Warning -> Critical).
+      - Suppresses all duplicate DB inserts and SMS messages while the anomaly persists.
+      - Normal 'status' events log to UI/SQLite without transmitting LoRa-SMS.
+    """
+    if str(alert_type).lower() in ("status", "info") and not force_lora:
+        log_status_event(pen_id, text)
+        return
+
+    # Infer manuscript alert code (1..12) if not explicitly provided
     if alert_code is None:
         lower_text = text.lower()
         if "ammonia" in lower_text or "nh3" in lower_text:
@@ -455,22 +573,33 @@ def add_alert_to_pen(pen_id, alert_type, text, alert_code=None, category=None, f
     sev_code = 3 if alert_type == "critical" else 2
     now = time.time()
 
-    # Check 5-minute cooldown per (pen_id, category) so 1Hz telemetry doesn't spam SMS,
-    # while allowing immediate transmission on first occurrence or warning -> critical escalation!
     key = (pen_id, category)
-    should_send_lora = force_lora
+    should_emit = force_lora
     if not force_lora:
-        if key not in _alert_cooldowns:
-            should_send_lora = True
+        inc = _incident_state.get(key)
+        if inc is None or not inc.get("active"):
+            # New anomaly episode onset -> emit 1 alert + 1 SMS and latch!
+            _incident_state[key] = {
+                "active": True,
+                "max_severity": sev_code,
+                "first_ts": now,
+                "acknowledged": False,
+                "normal_streak": 0
+            }
+            should_emit = True
+        elif sev_code > inc.get("max_severity", 0):
+            # Severity escalated (Warning -> Critical) -> emit 1 escalation alert + 1 Critical SMS!
+            inc["max_severity"] = sev_code
+            inc["acknowledged"] = False
+            inc["normal_streak"] = 0
+            should_emit = True
         else:
-            last_ts, last_sev = _alert_cooldowns[key]
-            if (now - last_ts >= ALERT_COOLDOWN_S) or (sev_code > last_sev):
-                should_send_lora = True
+            # Ongoing latched episode -> reset recovery streak and suppress duplicate DB/SMS!
+            inc["normal_streak"] = 0
+            should_emit = False
 
-    if not should_send_lora:
+    if not should_emit:
         return
-
-    _alert_cooldowns[key] = (now, sev_code)
 
     timestamp_str = time.strftime("%Y-%m-%d %H:%M:%S")
     time_display = time.strftime("%I:%M %p")
@@ -481,6 +610,10 @@ def add_alert_to_pen(pen_id, alert_type, text, alert_code=None, category=None, f
         )
         alert_id = cur.lastrowid or int(now) % 10000
         conn.commit()
+
+    # Use special alert_id == 999 for manual test SMS so Gateway dedup never blocks manual tests
+    if force_lora:
+        alert_id = 999
 
     if pen_id in active_pens:
         pen = active_pens[pen_id]
@@ -584,47 +717,72 @@ def serial_reader_thread(com_port):
                         water_pct = int(float(t.get("water_pct", 0.0)))
                         nh3_ppm = float(t.get("nh3_ppm", 0.0))
                         is_refilling = bool(t.get("refilling", False))
-
-                        # Determine status classification
-                        status_str = "Normal"
-                        status_class = "normal"
-                        card_class = ""
-
-                        if water_pct < 30 or nh3_ppm >= 25.0:
-                            status_str = "Critical"
-                            status_class = "critical"
-                            card_class = "critical"
-                        elif water_pct < 45 or nh3_ppm >= 20.0:
-                            status_str = "Warning"
-                            status_class = "warning"
-                            card_class = "warning"
+                        is_dispensing = bool(t.get("dispensing", False))
+                        dispensed_g = float(t.get("dispensed_g", 0.0))
+                        target_g = int(float(t.get("target_g", 0)))
+                        hw_water_fault = bool(t.get("water_fault", False))
+                        hw_feed_fault = bool(t.get("feed_fault", False))
 
                         with state_lock:
                             pen = get_or_create_pen_state(pen_id)
                             pen["feedRemaining"] = round(weight_g / 1000.0, 2)
                             pen["waterLevel"] = water_pct
                             pen["refilling"] = is_refilling
+                            pen["dispensing"] = is_dispensing
+                            pen["dispensedGrams"] = round(dispensed_g, 1)
+                            pen["targetGrams"] = target_g
+                            if "water_fault" in t:
+                                pen["waterFault"] = hw_water_fault
+                            if "feed_fault" in t:
+                                pen["feedFault"] = hw_feed_fault
                             pen["nh3"] = round(nh3_ppm, 1)
-                            pen["status"] = status_str
-                            pen["statusClass"] = status_class
-                            pen["cardClass"] = card_class
                             pen["last_seen"] = time.time()
                             pen["is_connected"] = True
 
-                            # Alert generation & LoRa-SMS dispatch logic (Manuscript Section7.tex)
+                            # Determine status classification (incorporating active fault lockouts)
+                            status_str = "Normal"
+                            status_class = "normal"
+                            card_class = ""
+
+                            if pen.get("waterFault") or pen.get("feedFault"):
+                                status_str = "Fault Paused"
+                                status_class = "critical"
+                                card_class = "critical"
+                            elif water_pct < 30 or nh3_ppm >= 25.0:
+                                status_str = "Critical"
+                                status_class = "critical"
+                                card_class = "critical"
+                            elif water_pct < pen["refillThreshold"] or nh3_ppm >= 20.0:
+                                status_str = "Warning"
+                                status_class = "warning"
+                                card_class = "warning"
+
+                            pen["status"] = status_str
+                            pen["statusClass"] = status_class
+                            pen["cardClass"] = card_class
+
+                            # State-Latched Alert Generation & Hysteresis Recovery (Section7.tex)
+                            # 1. Water Level
                             if water_pct < 30:
                                 add_alert_to_pen(pen_id, "critical", f"Critical low water level ({water_pct}%) detected!", alert_code=4, category="water")
                             elif water_pct < pen["refillThreshold"]:
                                 add_alert_to_pen(pen_id, "warning", f"Water level ({water_pct}%) below refill threshold ({pen['refillThreshold']}%)", alert_code=3, category="water")
-                            else:
-                                _alert_cooldowns.pop((pen_id, "water"), None)
+                            elif water_pct >= min(98, pen["refillThreshold"] + 3):
+                                record_normal_reading(pen_id, "water", recovery_msg=f"Water level restored to {water_pct}% (normal)")
 
+                            water_inc = _incident_state.get((pen_id, "water"))
+                            pen["waterAlertActive"] = bool(water_inc and water_inc.get("active") and not water_inc.get("acknowledged"))
+
+                            # 2. Ammonia / Air Quality (NH3) with 2.0 ppm hysteresis deadband (<= 18.0 ppm clears latch)
                             if nh3_ppm >= 25.0:
                                 add_alert_to_pen(pen_id, "critical", f"High Ammonia ({nh3_ppm:.1f} ppm) exceeded safe threshold (25 ppm)!", alert_code=2, category="nh3")
                             elif nh3_ppm >= 20.0:
                                 add_alert_to_pen(pen_id, "warning", f"Ammonia level ({nh3_ppm:.1f} ppm) approaching critical limit", alert_code=1, category="nh3")
-                            else:
-                                _alert_cooldowns.pop((pen_id, "nh3"), None)
+                            elif nh3_ppm <= 18.0:
+                                record_normal_reading(pen_id, "nh3", recovery_msg=f"Ammonia level returned to normal ({nh3_ppm:.1f} ppm)")
+
+                            nh3_inc = _incident_state.get((pen_id, "nh3"))
+                            pen["nh3AlertActive"] = bool(nh3_inc and nh3_inc.get("active") and not nh3_inc.get("acknowledged"))
 
                             # Periodic SQLite telemetry persistence (every 3 seconds per pen)
                             now_sec = time.time()
@@ -651,10 +809,15 @@ def serial_reader_thread(com_port):
                     print(f"[ESP32] {line}")
                     line_upper = line.upper()
 
-                    # Real-time water refill progress parsing from hardware lines: e.g. "[REFILLING] Current Level: 45.2 %"
+                    # Keep Pen 1 alive on ANY valid serial line from ESP32 so actuation never triggers false disconnect!
+                    with state_lock:
+                        p = get_or_create_pen_state(1)
+                        p["last_seen"] = time.time()
+                        p["is_connected"] = True
+
+                    # Real-time water refill progress parsing from hardware lines
                     if "[REFILLING]" in line_upper and "CURRENT LEVEL:" in line_upper:
                         try:
-                            import re
                             m = re.search(r"CURRENT LEVEL:\s*([\d\.]+)\s*%", line_upper)
                             if m:
                                 live_pct = int(float(m.group(1)))
@@ -662,25 +825,73 @@ def serial_reader_thread(com_port):
                                     p = get_or_create_pen_state(1)
                                     p["waterLevel"] = live_pct
                                     p["refilling"] = True
-                                    p["last_seen"] = time.time()
-                                    p["is_connected"] = True
                         except Exception:
                             pass
                     elif "[REFILL SUMMARY]" in line_upper or "CONFIRMED 100% FULL" in line_upper:
                         with state_lock:
                             p = get_or_create_pen_state(1)
-                            p["waterLevel"] = 100
                             p["refilling"] = False
-                            p["last_seen"] = time.time()
+                            if "CONFIRMED 100% FULL" in line_upper:
+                                p["waterLevel"] = 100
+                                p["waterFault"] = False
+                                _incident_state.pop((1, "water_timeout"), None)
 
+                    # Real-time feed dispensing progress parsing (fallback alongside JSON telemetry)
+                    if "[DISPENSING]" in line_upper and "DELIVERED:" in line_upper:
+                        try:
+                            m = re.search(r"DELIVERED:\s*([\d\.]+)\s*G\s*/\s*([\d\.]+)\s*G.*TROUGH:\s*([\d\.]+)\s*G", line_upper)
+                            if m:
+                                deliv_g = float(m.group(1))
+                                targ_g = int(float(m.group(2)))
+                                trough_g = float(m.group(3))
+                                with state_lock:
+                                    p = get_or_create_pen_state(1)
+                                    p["feedRemaining"] = round(trough_g / 1000.0, 2)
+                                    p["dispensedGrams"] = round(deliv_g, 1)
+                                    p["targetGrams"] = targ_g
+                                    p["dispensing"] = True
+                        except Exception:
+                            pass
+                    elif "[DISPENSE SUMMARY]" in line_upper or "[STEPPER] MOTION COMPLETED" in line_upper:
+                        with state_lock:
+                            p = get_or_create_pen_state(1)
+                            p["dispensing"] = False
+                    elif "[STEPPER] STEPPING:" in line_upper:
+                        with state_lock:
+                            p = get_or_create_pen_state(1)
+                            p["dispensing"] = True
+
+                    # Fault recovery notifications from ESP32
+                    if "[FAULT_RESTORED]" in line_upper:
+                        with state_lock:
+                            p = get_or_create_pen_state(1)
+                            if "WATER" in line_upper:
+                                p["waterFault"] = False
+                                _incident_state.pop((1, "water_timeout"), None)
+                                _incident_state.pop((1, "water"), None)
+                            if "FEED" in line_upper:
+                                p["feedFault"] = False
+                                _incident_state.pop((1, "feed_timeout"), None)
+
+                    # Hardware Stall Timeouts -> Latch Fault & Emit EXACTLY 1 Alert + 1 SMS (force_lora=False!)
                     if "WATER_TIMEOUT" in line_upper or ("TIMEOUT" in line_upper and "WATER" in line_upper):
                         with state_lock:
                             p = get_or_create_pen_state(1)
                             p["refilling"] = False
-                            add_alert_to_pen(1, "critical", "Water Refill Stall Timeout (No level rise). Solenoid closed for safety.", alert_code=5, category="water_timeout", force_lora=True)
+                            p["waterFault"] = True
+                            p["status"] = "Fault Paused"
+                            p["statusClass"] = "critical"
+                            p["cardClass"] = "critical"
+                            add_alert_to_pen(1, "critical", "Water Refill Stall Timeout (No level rise). Auto-refilling PAUSED — check water source.", alert_code=5, category="water_timeout", force_lora=False)
                     elif "FEED" in line_upper and ("TIMEOUT" in line_upper or "THERMAL" in line_upper or "AUTO-CLOSED" in line_upper):
                         with state_lock:
-                            add_alert_to_pen(1, "critical", "Feed Dispensing Stall Timeout (No weight increase). Solenoid closed for safety.", alert_code=12, category="feed_timeout", force_lora=True)
+                            p = get_or_create_pen_state(1)
+                            p["dispensing"] = False
+                            p["feedFault"] = True
+                            p["status"] = "Fault Paused"
+                            p["statusClass"] = "critical"
+                            p["cardClass"] = "critical"
+                            add_alert_to_pen(1, "critical", "Feed Dispensing Stall Timeout (No weight increase). Auto-feeding PAUSED — check hopper.", alert_code=12, category="feed_timeout", force_lora=False)
 
         except serial.SerialException as e:
             print(f"[SERIAL WARN] {com_port} disconnected or unavailable. Retrying in 2s...")
@@ -774,26 +985,33 @@ def feeding_scheduler_thread():
                 if h24 == curr_h24 and tm == curr_m:
                     fire_key = (pen_id, label, today_str)
                     if fire_key not in _fired_schedules:
+                        # Respect active Feed Fault Lockout — do not cycle auger while hopper is empty/jammed
+                        with state_lock:
+                            pen_faulted = bool(active_pens.get(pen_id, {}).get("feedFault", False))
+                        if pen_faulted:
+                            _fired_schedules[fire_key] = True
+                            print(f"\n[SCHEDULER] Skipping scheduled feeding ({label}) for Pen {pen_id} — Feed Fault Lockout is active!\n")
+                            with state_lock:
+                                log_status_event(pen_id, f"Scheduled feeding ({label}) skipped — auto-feeding paused until hopper is restored")
+                            continue
+
                         _fired_schedules[fire_key] = True
                         grams = int(round(amt_kg * 1000))
                         time_str = now.strftime("%I:%M %p")
                         print("\n==================================================================")
                         print(f"⏰ [SCHEDULED FEEDING] Due now for Pen {pen_id} ({label})")
                         print(f"   Target: {amt_kg:.1f} kg ({grams} g) at {time_str}")
-                        print(f"   Dispatching hardware command 'D {grams}' to ESP32...")
+                        print(f"   Dispatching hardware command 'DS {grams}' to ESP32...")
                         print("==================================================================\n")
 
-                        # Send hardware dispense command to physical ESP32
-                        send_esp32_command(f"D {grams}")
+                        # Send scheduled dispense command ('DS') to physical ESP32
+                        send_esp32_command(f"DS {grams}")
 
-                        # Log status alert to in-memory pen and dashboard
+                        # Log quiet status event to UI/SQLite (no anomaly SMS sent for routine feeding)
                         with state_lock:
-                            add_alert_to_pen(
+                            log_status_event(
                                 pen_id,
-                                "status",
-                                f"Scheduled feeding ({label}) executed: {amt_kg:.1f} kg ({grams}g) dispensed",
-                                alert_code=6,
-                                category="sched_feed"
+                                f"Scheduled feeding ({label}) executed: {amt_kg:.1f} kg ({grams}g) dispensed"
                             )
 
                         # Record in feeding_events SQLite table
@@ -980,6 +1198,20 @@ class KioskRequestHandler(SimpleHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
             self.wfile.write(b'{"status":"saved"}')
+
+        # 2.5. Caretaker Fault / Anomaly Restoration: POST /api/pens/<id>/restore
+        elif '/restore' in self.path:
+            parts = self.path.strip('/').split('/')
+            pen_id = int(parts[2]) if len(parts) >= 3 and parts[2].isdigit() else 1
+            target = str(body.get("target", "all")).lower().strip()
+            restored = restore_pen_anomaly(pen_id, target)
+            print(f"\n[DASHBOARD RESTORE] Pen {pen_id:02d} anomaly restored by caretaker: target={target} -> {restored}")
+
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.send_header('Access-Control-Allow-Origin', '*')
+            self.end_headers()
+            self.wfile.write(json.dumps({"status": "restored", "pen_id": pen_id, "restored": restored}).encode('utf-8'))
 
         # 3. Direct Actuator Hardware Command: POST /api/command
         elif self.path.startswith('/api/command'):

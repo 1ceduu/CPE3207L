@@ -14,8 +14,6 @@ A level-1 auxiliary file: Chapter2/chapter2.aux
 Reallocating 'name_of_file' (item size: 1) to 22 items.
 A level-1 auxiliary file: Chapter3/chapter3.aux
 Reallocating 'name_of_file' (item size: 1) to 22 items.
-A level-1 auxiliary file: Chapter4/chapter4.aux
-Reallocating 'name_of_file' (item size: 1) to 22 items.
 A level-1 auxiliary file: Chapter5/chapter5.aux
 Reallocating 'name_of_file' (item size: 1) to 9 items.
 The style file: IEEEtran.bst
@@ -37,7 +35,7 @@ Database file #1: References/references.bib
 Done.
 You've used 30 entries,
             4087 wiz_defined-function locations,
-            996 strings with 14480 characters,
+            995 strings with 14459 characters,
 and the built_in function-call counts, 16952 in all, are:
 = -- 1392
 > -- 445

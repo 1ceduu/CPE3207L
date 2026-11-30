@@ -60,7 +60,7 @@ MODE_TX                    = 0x03
 _lora_tx_instance = None
 _tx_lock = threading.Lock()
 _last_tx_timestamp = 0.0
-_processed_ids = set()
+_processed_ids = deque(maxlen=256)  # Bounded cache prevents unbounded RAM growth on long runs
 
 # Complete Manuscript Alert Type Code Mapping (1..11)
 ALERT_TYPE_MAP = {
@@ -319,10 +319,16 @@ def process_alert(alert_dict):
     alerts are dispatched immediately in a non-blocking thread.
     """
     alert_id = alert_dict.get('id')
+    sev_str = str(alert_dict.get('severity', 'info')).lower()
+    if sev_str in ('status', 'info'):
+        if alert_id:
+            database.mark_alert_sms_sent(alert_id)
+        return
+
     if alert_id:
         if alert_id in _processed_ids:
             return
-        _processed_ids.add(alert_id)
+        _processed_ids.append(alert_id)
 
     threading.Thread(
         target=_dispatch_single_alert,

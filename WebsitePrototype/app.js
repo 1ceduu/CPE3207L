@@ -20,7 +20,8 @@ import {
     loadPenControlData,
     loadCaretakerData,
     saveCaretakerPhone,
-    sendTestSms
+    sendTestSms,
+    restoreAnomaly
 } from './ui.js';
 import {
     openKeypad,
@@ -34,15 +35,42 @@ import {
 export async function sendHardwareCommand(cmd) {
     console.log("[DASHBOARD] Sending hardware command:", cmd);
     const upper = String(cmd).trim().toUpperCase();
-    if (upper === 'REFILL' || upper.startsWith('W 1') || upper.startsWith('WATER 1')) {
-        if (penData[state.currentPen]) {
-            penData[state.currentPen].refilling = true;
+    const curPen = penData[state.currentPen];
+    if (curPen) {
+        if (upper === 'REFILL' || upper.startsWith('W 1') || upper.startsWith('WATER 1')) {
+            curPen.refilling = true;
+            curPen.waterFault = false;
             updateLivePenControl(state.currentPen);
             renderDashboard();
-        }
-    } else if (upper.startsWith('W 0') || upper.startsWith('WATER 0') || upper === 'ESTOP') {
-        if (penData[state.currentPen]) {
-            penData[state.currentPen].refilling = false;
+        } else if (upper.startsWith('W 0') || upper.startsWith('WATER 0')) {
+            curPen.refilling = false;
+            updateLivePenControl(state.currentPen);
+            renderDashboard();
+        } else if (upper.startsWith('D ') || upper.startsWith('DS ') || upper === '1' || upper === 'GATE 1' || upper.startsWith('S ')) {
+            curPen.dispensing = true;
+            curPen.feedFault = false;
+            updateLivePenControl(state.currentPen);
+            renderDashboard();
+        } else if (upper === '0' || upper === 'GATE 0') {
+            curPen.dispensing = false;
+            updateLivePenControl(state.currentPen);
+            renderDashboard();
+        } else if (upper === 'ESTOP') {
+            curPen.refilling = false;
+            curPen.dispensing = false;
+            updateLivePenControl(state.currentPen);
+            renderDashboard();
+        } else if (upper === 'RESTORE_WATER' || upper === 'RESET_WATER') {
+            curPen.waterFault = false;
+            updateLivePenControl(state.currentPen);
+            renderDashboard();
+        } else if (upper === 'RESTORE_FEED' || upper === 'RESET_FEED') {
+            curPen.feedFault = false;
+            updateLivePenControl(state.currentPen);
+            renderDashboard();
+        } else if (upper === 'RESET') {
+            curPen.waterFault = false;
+            curPen.feedFault = false;
             updateLivePenControl(state.currentPen);
             renderDashboard();
         }
@@ -78,6 +106,7 @@ window.onThresholdTyped = onThresholdTyped;
 window.loadCaretakerData = loadCaretakerData;
 window.saveCaretakerPhone = saveCaretakerPhone;
 window.sendTestSms = sendTestSms;
+window.restoreAnomaly = restoreAnomaly;
 window.openKeypad = openKeypad;
 window.openKeypadFor = openKeypadFor;
 window.closeKeypad = closeKeypad;
@@ -145,10 +174,17 @@ async function pollLiveTelemetry() {
                 penListChanged = true;
             } else {
                 // Update live metrics
-                penData[id].feedRemaining = sp.feedRemaining;
-                penData[id].waterLevel    = sp.waterLevel;
-                penData[id].refilling     = Boolean(sp.refilling);
-                penData[id].nh3           = sp.nh3;
+                penData[id].feedRemaining    = sp.feedRemaining;
+                penData[id].waterLevel       = sp.waterLevel;
+                penData[id].refilling        = Boolean(sp.refilling);
+                penData[id].dispensing       = Boolean(sp.dispensing);
+                penData[id].dispensedGrams   = Number(sp.dispensedGrams || 0);
+                penData[id].targetGrams      = Number(sp.targetGrams || 0);
+                penData[id].waterFault       = Boolean(sp.waterFault);
+                penData[id].feedFault        = Boolean(sp.feedFault);
+                penData[id].nh3AlertActive   = Boolean(sp.nh3AlertActive);
+                penData[id].waterAlertActive = Boolean(sp.waterAlertActive);
+                penData[id].nh3              = sp.nh3;
                 penData[id].status        = sp.status;
                 penData[id].statusClass   = sp.statusClass;
                 penData[id].cardClass     = sp.cardClass || "";

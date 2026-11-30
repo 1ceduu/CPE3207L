@@ -115,9 +115,9 @@
     \maketitle
 \end{titlepage}
 
-\include{Declaration/declaration}
-\include{Acknowledgment/acknowledgment}
-\include{Abstract/abstract}
+\clearpage\input{Declaration/declaration}
+\clearpage\input{Acknowledgment/acknowledgment}
+\clearpage\input{Abstract/abstract}
 
 % *********************** Adding TOC and List of Figures ***********************
 
@@ -133,11 +133,11 @@
 % ******************************** Main Matter *********************************
 \mainmatter
 
-\include{Chapter1/chapter1}
-\include{Chapter2/chapter2}
-\include{Chapter3/chapter3}
-\include{Chapter4/chapter4}
-\include{Chapter5/chapter5}
+\clearpage\input{Chapter1/chapter1}
+\clearpage\input{Chapter2/chapter2}
+\clearpage\input{Chapter3/chapter3}
+\clearpage\input{Chapter4/chapter4}
+\clearpage\input{Chapter5/chapter5}
 % You may add/remove Chapters
 %\include{Chapter6/chapter6}
 %\include{Chapter7/chapter7}
@@ -177,9 +177,21 @@
 
 \begin{appendices} % Using appendices environment for more functunality
 
-\include{Appendix1/appendix1}
-\include{Appendix2/appendix2}
-% You may add/remove Appendices
+\clearpage\input{Appendices/appendixA_approval}
+\clearpage\input{Appendices/appendixB_consent}
+\clearpage\input{Appendices/appendixC_cost}
+\clearpage\input{Appendices/appendixD_workplan}
+\clearpage\input{Appendices/appendixE_adviser}
+\clearpage\input{Appendices/appendixF_logbook}
+\clearpage\input{Appendices/appendixG_wbs}
+\clearpage\input{Appendices/appendixH_prototype}
+\clearpage\input{Appendices/appendixI_wireframes}
+\clearpage\input{Appendices/appendixJ_deliverables}
+\clearpage\input{Appendices/appendixK_design_considerations}
+\clearpage\input{Appendices/appendixL_task_monitoring}
+\clearpage\input{Appendices/appendixM_specifications}
+\clearpage\input{Appendices/appendixN_researchers_cv}
+\clearpage\input{Appendices/appendixO_advisers_cv}
 
 \end{appendices}
 

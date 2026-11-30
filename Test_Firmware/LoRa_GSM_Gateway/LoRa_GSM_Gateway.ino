@@ -48,8 +48,75 @@ String caretakerPhone = DEFAULT_CARETAKER_PHONE;
 HardwareSerial gsmSerial(2);
 bool loraReady = false;
 unsigned long lastHeartbeat = 0;
+unsigned long lastSimCleanup = 0;
 uint32_t lastHandledAlertId = 0xFFFFFFFF;
 unsigned long lastHandledTime = 0;
+
+// ── Per-(Pen, AlertType, Severity) Episode Deduplication Cache ──────────────
+// Second line of defense against duplicate SMS storms if backend restarts or loops.
+// Manual test SMS (alertId == 999) always bypasses this cache.
+#define MAX_DEDUP_SLOTS 16
+#define GATEWAY_DEDUP_WINDOW_MS 600000UL // 10 minutes per identical (pen, type, severity)
+#define SIM_CLEANUP_INTERVAL_MS 3600000UL // Clean SIM SMS storage every 1 hour
+
+struct DedupRecord {
+  uint8_t penId;
+  uint8_t alertType;
+  uint8_t severity;
+  unsigned long sentAtMs;
+  bool valid;
+};
+
+DedupRecord dedupCache[MAX_DEDUP_SLOTS];
+
+bool isDuplicateEpisode(uint8_t penId, uint8_t alertType, uint8_t severity) {
+  unsigned long now = millis();
+  for (int i = 0; i < MAX_DEDUP_SLOTS; i++) {
+    if (dedupCache[i].valid &&
+        dedupCache[i].penId == penId &&
+        dedupCache[i].alertType == alertType &&
+        dedupCache[i].severity == severity) {
+      if (now - dedupCache[i].sentAtMs < GATEWAY_DEDUP_WINDOW_MS) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+void recordSentEpisode(uint8_t penId, uint8_t alertType, uint8_t severity) {
+  unsigned long now = millis();
+  int freeSlot = -1;
+  int oldestSlot = 0;
+  unsigned long oldestTime = 0xFFFFFFFF;
+
+  for (int i = 0; i < MAX_DEDUP_SLOTS; i++) {
+    if (dedupCache[i].valid &&
+        dedupCache[i].penId == penId &&
+        dedupCache[i].alertType == alertType &&
+        dedupCache[i].severity == severity) {
+      dedupCache[i].sentAtMs = now;
+      return;
+    }
+    if (!dedupCache[i].valid && freeSlot == -1) {
+      freeSlot = i;
+    }
+    if (dedupCache[i].valid && dedupCache[i].sentAtMs < oldestTime) {
+      oldestTime = dedupCache[i].sentAtMs;
+      oldestSlot = i;
+    }
+  }
+
+  int target = (freeSlot != -1) ? freeSlot : oldestSlot;
+  dedupCache[target] = { penId, alertType, severity, now, true };
+}
+
+void cleanupSimSmsStorage() {
+  Serial.println("[GSM] Cleaning SIM SMS storage (AT+CMGD=1,4) to prevent modem memory saturation...");
+  while (gsmSerial.available()) gsmSerial.read();
+  gsmSerial.print("AT+CMGD=1,4\r");
+  waitAndPrintGsmResponse(1000);
+}
 
 // ── Helper: Flush & Echo GSM Responses to Serial Monitor ────────────────────
 void waitAndPrintGsmResponse(unsigned long timeoutMs) {
@@ -69,14 +136,14 @@ const char* getAlertTypeName(uint8_t code) {
     case 2:  return "NH3 CRITICAL (>=25 ppm) - Clean/Ventilate Pen Immediately";
     case 3:  return "Water Below Refill Threshold (<40%) - Auto-Refilling";
     case 4:  return "Water CRITICALLY LOW (<30% / 1.5L) - Check Water Supply";
-    case 5:  return "Water Refill Timeout (>1 min) - Valve Closed, Check Tank";
+    case 5:  return "Water Refill Timeout (>30s no rise) - Auto-Refill PAUSED, Check Tank";
     case 6:  return "Feed Intake Below Normal (<Mean - 2SD) - Observe Pig";
     case 7:  return "Feed Intake Dropped >=20% for 2 Consecutive Feedings";
     case 8:  return "Abnormal Feed Overconsumption (>Mean + 2SD)";
     case 9:  return "CRITICAL Feed Drop (>=30% Drop or No Intake) - Check Pig Health";
     case 10: return "Feed Dispensing Accuracy <95% - Recalibrate Auger Motor";
     case 11: return "System / Feeder Node Communication Fault";
-    case 12: return "Feed Gate Solenoid Timeout (>20s) - Closed to Prevent Overheating";
+    case 12: return "Feed Dispensing Timeout (>15s stall) - Auto-Feeding PAUSED, Check Hopper";
     default: return "Piggery Anomaly Alert";
   }
 }
@@ -167,6 +234,12 @@ void setup() {
   prefs.begin("piggery_gw", false);
   caretakerPhone = prefs.getString("phone", DEFAULT_CARETAKER_PHONE);
   Serial.println("[Gateway] Active Caretaker Phone: " + caretakerPhone);
+
+  // Clear stale SIM SMS storage on boot to prevent memory saturation
+  for (int i = 0; i < MAX_DEDUP_SLOTS; i++) dedupCache[i].valid = false;
+  cleanupSimSmsStorage();
+  lastSimCleanup = millis();
+
   Serial.println("[i] Commands: 'A' = AT Check | 'S' = SIM & Signal Check | 'T' = Send Test SMS | 'P' = View/Set Phone\n");
 }
 
@@ -179,6 +252,12 @@ void loop() {
     } else {
       Serial.println("[-] Ra-02 not initialized. Check SPI wiring and press EN.");
     }
+  }
+
+  // Periodic SIM SMS memory cleanup (every 1 hour)
+  if (millis() - lastSimCleanup >= SIM_CLEANUP_INTERVAL_MS) {
+    lastSimCleanup = millis();
+    cleanupSimSmsStorage();
   }
 
   // Handle interactive Serial Monitor commands
@@ -297,8 +376,23 @@ void loop() {
           Serial.printf("[LoRa RX] Duplicate burst frame for Alert #%u ignored.\n", alertId);
           return;
         }
+
+        // Second-line episode deduplication: suppress identical (penId, alertType, severity) within 10 min
+        // Manual test alerts (alertId == 999 or >= 999000) always pass through immediately.
+        bool isManualTest = (alertId == 999 || alertId >= 999000);
+        if (!isManualTest && isDuplicateEpisode(penId, alertType, severity)) {
+          Serial.printf("[LoRa RX] Suppressed duplicate SMS for Pen %u | Code %u (%s) within 10-min dedup window.\n",
+                        penId, alertType, sevStr);
+          lastHandledAlertId = alertId;
+          lastHandledTime = millis();
+          return;
+        }
+
         lastHandledAlertId = alertId;
         lastHandledTime = millis();
+        if (!isManualTest) {
+          recordSentEpisode(penId, alertType, severity);
+        }
 
         Serial.println("\n================ LORA ALERT RECEIVED ================");
         Serial.printf("RF Link  : RSSI = %d dBm | SNR = %.2f dB\n", LoRa.packetRssi(), LoRa.packetSnr());

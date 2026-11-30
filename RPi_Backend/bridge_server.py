@@ -101,6 +101,12 @@ def telemetry_poller_thread():
                         latest_telemetry["feedRemaining"] = round(parsed["weight_g"] / 1000.0, 3)
                         latest_telemetry["waterLevel"] = round(parsed["water_pct"], 1)
                         latest_telemetry["nh3"] = round(parsed["nh3_ppm"], 1)
+                        latest_telemetry["refilling"] = parsed.get("refilling", False)
+                        latest_telemetry["dispensing"] = parsed.get("dispensing", False)
+                        latest_telemetry["dispensed_g"] = parsed.get("dispensed_g", 0.0)
+                        latest_telemetry["target_g"] = parsed.get("target_g", 0)
+                        latest_telemetry["water_fault"] = parsed.get("water_fault", False)
+                        latest_telemetry["feed_fault"] = parsed.get("feed_fault", False)
                         latest_telemetry["source"] = parsed["source"]
                         latest_telemetry["last_updated"] = time.strftime("%H:%M:%S")
                         update_status_class(latest_telemetry, evaluate_alerts=True)

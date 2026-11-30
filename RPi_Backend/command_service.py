@@ -21,8 +21,55 @@ logger = logging.getLogger(__name__)
 
 # State management
 _state_lock = threading.Lock()
-_fired_today = {}    # Key: (pen_id, label), Value: datetime.date
-_active_refills = {} # Key: pen_id, Value: {'start_time': float, 'target_pct': float}
+_fired_today = {}          # Key: (pen_id, label), Value: datetime.date
+_active_refills = {}       # Key: pen_id, Value: {'start_time': float, 'target_pct': float}
+_water_fault_latched = {}  # Key: pen_id, Value: bool (True pauses auto-refill after WATER_TIMEOUT)
+_feed_fault_latched = {}   # Key: pen_id, Value: bool (True pauses scheduled feeding after FEED_TIMEOUT)
+
+
+def is_water_fault_latched(pen_id):
+    with _state_lock:
+        return bool(_water_fault_latched.get(pen_id, False))
+
+
+def is_feed_fault_latched(pen_id):
+    with _state_lock:
+        return bool(_feed_fault_latched.get(pen_id, False))
+
+
+def set_water_fault_latched(pen_id, latched=True):
+    with _state_lock:
+        _water_fault_latched[pen_id] = bool(latched)
+
+
+def set_feed_fault_latched(pen_id, latched=True):
+    with _state_lock:
+        _feed_fault_latched[pen_id] = bool(latched)
+
+
+def restore_water_fault(pen_id):
+    """Caretaker confirmed water source refilled — unlatch fault and restore auto-refilling."""
+    import poller
+    import analytical_engine
+    with _state_lock:
+        _water_fault_latched[pen_id] = False
+    analytical_engine._clear_alert_state(pen_id, 'water')
+    analytical_engine._clear_alert_state(pen_id, 'water_timeout')
+    poller.send_usb_command("RESTORE_WATER")
+    database.log_alert(pen_id, "status", "info", "Caretaker confirmed water source refilled — auto-refilling restored")
+    logger.info(f"Pen {pen_id}: Water fault latch cleared by caretaker; auto-refilling restored.")
+
+
+def restore_feed_fault(pen_id):
+    """Caretaker confirmed feed hopper refilled/cleared — unlatch fault and restore scheduled feeding."""
+    import poller
+    import analytical_engine
+    with _state_lock:
+        _feed_fault_latched[pen_id] = False
+    analytical_engine._clear_alert_state(pen_id, 'feed_timeout')
+    poller.send_usb_command("RESTORE_FEED")
+    database.log_alert(pen_id, "status", "info", "Caretaker confirmed hopper refilled/cleared — scheduled feeding restored")
+    logger.info(f"Pen {pen_id}: Feed fault latch cleared by caretaker; scheduled feeding restored.")
 
 
 def _check_schedules():
@@ -70,6 +117,9 @@ def _check_schedules():
                 with _state_lock:
                     if key not in _fired_today or _fired_today[key] != current_date:
                         _fired_today[key] = current_date
+                        if _feed_fault_latched.get(pen_id, False):
+                            logger.warning(f"Schedule '{label}' skipped for Pen {pen_id}: Feed fault lockout is active.")
+                            continue
                         logger.info(f"Schedule '{label}' due for Pen {pen_id}. Dispatching {amount_kg} kg.")
                         dispatch_feed(pen_id, amount_kg, trigger_type='scheduled')
 
@@ -101,13 +151,23 @@ def dispatch_feed(pen_id, target_kg, trigger_type='scheduled'):
     }
 
 
-def dispatch_water_refill(pen_id):
+def dispatch_water_refill(pen_id, manual=False):
     """
     Start water refill and begin monitoring.
     Opens the water valve and starts progress tracking with dynamic timeout.
+    Respects active water fault lockout unless triggered manually by the caretaker.
     """
     import poller # Lazy import to avoid circular dependency
-    
+
+    with _state_lock:
+        if not manual and _water_fault_latched.get(pen_id, False):
+            logger.info(f"Auto water refill skipped for Pen {pen_id}: water fault lockout is active.")
+            return False
+        if manual:
+            _water_fault_latched[pen_id] = False
+        if pen_id in _active_refills:
+            return True
+
     pen_config = database.get_pen_config(pen_id)
     target_pct = pen_config['water_refill_threshold'] if pen_config else config.DEFAULT_REFILL_THRESHOLD
     
@@ -128,6 +188,7 @@ def dispatch_water_refill(pen_id):
         }
         
     logger.info(f"Dispatched water refill for Pen {pen_id}. Initial: {initial_pct:.1f}%, Target: {target_pct}%")
+    return True
 
 
 def _monitor_refills():
@@ -178,15 +239,23 @@ def _monitor_refills():
         
         if elapsed_stalled >= stall_timeout:
             poller.write_actuator_register(config.ACT_REG_WATER_VALVE, 0)
-            logger.error(f"Water refill stall timeout for Pen {pen_id}: no water level rise for {stall_timeout}s. Closing valve.")
-            database.log_alert(
-                pen_id=pen_id,
-                alert_type="WATER_TIMEOUT",
-                severity="CRITICAL",
-                message=f"Water refill timed out: no water level rise detected for {stall_timeout}s. Valve closed for safety."
-            )
+            logger.error(f"Water refill stall timeout for Pen {pen_id}: no water level rise for {stall_timeout}s. Closing valve & latching water fault.")
             with _state_lock:
+                _water_fault_latched[pen_id] = True
                 _active_refills.pop(pen_id, None)
+            import analytical_engine
+            timeout_alert = {
+                'type': 'WATER_TIMEOUT',
+                'severity': 'critical',
+                'message': f"Water refill timed out: no water level rise detected for {stall_timeout}s. Auto-refilling PAUSED — check water source."
+            }
+            if analytical_engine._should_emit_alert(pen_id, 'water_timeout', timeout_alert):
+                database.log_alert(
+                    pen_id=pen_id,
+                    alert_type="WATER_TIMEOUT",
+                    severity="critical",
+                    message=timeout_alert['message']
+                )
             continue
 
 
@@ -207,7 +276,7 @@ def dispatch_manual_override(pen_id, override_type, amount=None):
         result['details'] = res
         
     elif override_type == 'water':
-        dispatch_water_refill(pen_id)
+        dispatch_water_refill(pen_id, manual=True)
         # Log manual override for water (target_value=1 to represent ON)
         database.log_manual_override(pen_id, 'water', 1, None)
         result['status'] = 'success'

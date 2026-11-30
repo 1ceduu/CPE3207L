@@ -66,6 +66,47 @@ export function renderDashboard() {
             }
         }
 
+        let restoreButtonsHTML = "";
+        const restoreItems = [];
+        if (pen.waterFault) {
+            restoreItems.push(`
+                <div class="card-fault-row">
+                    <span class="card-fault-msg">⚠️ Auto-Refill Paused (No water rise)</span>
+                    <button class="restore-mini-btn water" onclick="window.restoreAnomaly(${pen.pen_id}, 'water', event)">
+                        💧 Water Source Refilled — Restore Auto-Refilling
+                    </button>
+                </div>
+            `);
+        }
+        if (pen.feedFault) {
+            restoreItems.push(`
+                <div class="card-fault-row">
+                    <span class="card-fault-msg">⚠️ Auto-Feeding Paused (Feed stall)</span>
+                    <button class="restore-mini-btn feed" onclick="window.restoreAnomaly(${pen.pen_id}, 'feed', event)">
+                        🌾 Hopper Refilled — Restore Auto-Feeding
+                    </button>
+                </div>
+            `);
+        }
+        if (pen.nh3AlertActive) {
+            restoreItems.push(`
+                <div class="card-fault-row warning">
+                    <span class="card-fault-msg">⚠️ High Ammonia Alert Active</span>
+                    <button class="restore-mini-btn nh3" onclick="window.restoreAnomaly(${pen.pen_id}, 'nh3', event)">
+                        🌬️ Pen Cleaned — Acknowledge Alert
+                    </button>
+                </div>
+            `);
+        }
+        if (restoreItems.length > 0) {
+            restoreButtonsHTML = `<div class="card-restore-stack">${restoreItems.join("")}</div>`;
+        }
+
+        const feedBarPct = Math.max(pen.dispensing ? 15 : 0, Math.min(pen.feedRemaining * 20, 100));
+        const feedDeltaText = pen.dispensing
+            ? (pen.targetGrams > 0 ? `${Math.round(pen.dispensedGrams || 0)}/${pen.targetGrams}g` : 'Dispensing')
+            : (pen.feedFault ? 'Paused' : 'In trough');
+
         card.innerHTML = `
             <div class="pen-header">
                 <div class="pen-title">${pen.name}</div>
@@ -73,20 +114,20 @@ export function renderDashboard() {
             </div>
             <div class="metric-stack">
                 <div class="metric-box">
-                    <div class="metric-label">Water Level ${pen.refilling ? '<span class="refill-mini-tag">💧 Refilling</span>' : ''}</div>
+                    <div class="metric-label">Water Level ${pen.refilling ? '<span class="refill-mini-tag">💧 Refilling</span>' : (pen.waterFault ? '<span class="fault-mini-tag">⏸ Paused</span>' : '')}</div>
                     <div class="metric-row">
                         <div class="metric-value">${pen.waterLevel}<span class="metric-unit">%</span></div>
-                        <div class="metric-delta">${pen.refilling ? 'Refilling' : (pen.waterLevel >= pen.refillThreshold ? 'OK' : 'Low')}</div>
+                        <div class="metric-delta">${pen.refilling ? 'Refilling' : (pen.waterFault ? 'Fault Paused' : (pen.waterLevel >= pen.refillThreshold ? 'OK' : 'Low'))}</div>
                     </div>
                     <div class="progress-track"><div class="progress-fill ${pen.refilling ? 'refilling' : waterFill}" style="width:${pen.waterLevel}%"></div></div>
                 </div>
                 <div class="metric-box">
-                    <div class="metric-label">Feed Remaining</div>
+                    <div class="metric-label">Feed Remaining ${pen.dispensing ? '<span class="dispense-mini-tag">🌾 Dispensing</span>' : (pen.feedFault ? '<span class="fault-mini-tag">⏸ Paused</span>' : '')}</div>
                     <div class="metric-row">
                         <div class="metric-value">${pen.feedRemaining}<span class="metric-unit">kg</span></div>
-                        <div class="metric-delta">In hopper</div>
+                        <div class="metric-delta">${feedDeltaText}</div>
                     </div>
-                    <div class="progress-track"><div class="progress-fill" style="width:${Math.min(pen.feedRemaining * 3, 100)}%"></div></div>
+                    <div class="progress-track"><div class="progress-fill ${pen.dispensing ? 'dispensing' : ''}" style="width:${feedBarPct}%"></div></div>
                 </div>
                 <div class="metric-box">
                     <div class="metric-label">NH₃ Level</div>
@@ -97,6 +138,7 @@ export function renderDashboard() {
                     <div class="progress-track"><div class="progress-fill ${nh3Fill}" style="width:${Math.min((pen.nh3 / CONFIG.NH3_LIMIT_PPM) * 100, 100)}%"></div></div>
                 </div>
             </div>
+            ${restoreButtonsHTML}
             ${alertsHTML}
             <div class="status-badge ${pen.statusClass}">
                 <div class="status-dot"></div>
@@ -178,6 +220,77 @@ export function updateLivePenControl(penId) {
     // Refill threshold display
     const threshEl = document.getElementById("refill-threshold-display");
     if (threshEl) threshEl.textContent = `${pen.refillThreshold}%`;
+
+    // Live Feed Trough Weight & Dispensing Indicator on Screen 2 (shown ONLY while actively dispensing)
+    const feedRowEl    = document.getElementById("live-feed-dispense-row");
+    const feedWeightEl = document.getElementById("feed-live-weight");
+    const feedBarEl    = document.getElementById("feed-bar-fill");
+    if (feedRowEl) {
+        feedRowEl.style.display = pen.dispensing ? "block" : "none";
+    }
+    if (pen.dispensing && feedWeightEl) {
+        const suffix = pen.targetGrams > 0
+            ? ` (+${Math.round(pen.dispensedGrams || 0)}/${pen.targetGrams}g)`
+            : "";
+        feedWeightEl.textContent = `${Number(pen.feedRemaining || 0).toFixed(2)} kg${suffix}`;
+    }
+    if (pen.dispensing && feedBarEl) {
+        const pct = Math.max(15, Math.min((pen.feedRemaining || 0) * 20, 100));
+        feedBarEl.style.width = `${pct}%`;
+    }
+
+    // Dynamic Fault Lockout & Anomaly Resolution Banner on Screen 2
+    const faultContainer = document.getElementById("fault-resolution-container");
+    if (faultContainer) {
+        const banners = [];
+        if (pen.waterFault) {
+            banners.push(`
+                <div class="fault-banner critical">
+                    <div class="fault-banner-info">
+                        <strong>⚠️ Auto-Refill Paused — No Water Rise Detected</strong>
+                        <span>Water solenoid closed to prevent dry cycling. Confirm water tank/supply is restored before resuming.</span>
+                    </div>
+                    <button class="restore-action-btn water" onclick="window.restoreAnomaly(${pen.pen_id}, 'water', event)">
+                        💧 Water Source Refilled — Restore Auto-Refilling
+                    </button>
+                </div>
+            `);
+        }
+        if (pen.feedFault) {
+            banners.push(`
+                <div class="fault-banner critical">
+                    <div class="fault-banner-info">
+                        <strong>⚠️ Scheduled Feeding Paused — Feed Dispensing Stalled</strong>
+                        <span>Auger &amp; feed gate locked after stall timeout. Inspect hopper/auger, refill if empty, then restore.</span>
+                    </div>
+                    <button class="restore-action-btn feed" onclick="window.restoreAnomaly(${pen.pen_id}, 'feed', event)">
+                        🌾 Hopper Refilled / Cleared — Restore Auto-Feeding
+                    </button>
+                </div>
+            `);
+        }
+        if (pen.nh3AlertActive) {
+            banners.push(`
+                <div class="fault-banner warning">
+                    <div class="fault-banner-info">
+                        <strong>⚠️ High Ammonia (NH₃) Alert Active (${pen.nh3} ppm)</strong>
+                        <span>Further SMS alerts are muted for this episode. Tap once pen has been cleaned or ventilated.</span>
+                    </div>
+                    <button class="restore-action-btn nh3" onclick="window.restoreAnomaly(${pen.pen_id}, 'nh3', event)">
+                        🌬️ Pen Cleaned / Ventilated — Acknowledge Alert
+                    </button>
+                </div>
+            `);
+        }
+
+        if (banners.length > 0) {
+            faultContainer.innerHTML = banners.join("");
+            faultContainer.style.display = "flex";
+        } else {
+            faultContainer.innerHTML = "";
+            faultContainer.style.display = "none";
+        }
+    }
 
     // Alert log container update if alert items exist
     const alertContainer = document.getElementById("alert-log-container");
@@ -397,12 +510,18 @@ export function confirmDispatch(type) {
     if (type === "feed") {
         const grams = Math.round(state.feedDispatch * 1000);
         showToast(`Dispensing ${state.feedDispatch.toFixed(1)} kg (${grams}g) feed to ${penName}`);
-        if (pen && pen.alerts) {
-            pen.alerts.unshift({
-                time: currentTimeStr(),
-                type: "status",
-                text: `Manual override: ${state.feedDispatch.toFixed(1)} kg feed dispensed`
-            });
+        if (pen) {
+            pen.dispensing = true;
+            pen.feedFault = false;
+            pen.targetGrams = grams;
+            pen.dispensedGrams = 0;
+            if (pen.alerts) {
+                pen.alerts.unshift({
+                    time: currentTimeStr(),
+                    type: "status",
+                    text: `Manual override: ${state.feedDispatch.toFixed(1)} kg feed dispensed`
+                });
+            }
         }
         if (window.sendHardwareCommand) {
             window.sendHardwareCommand(`D ${grams}`);
@@ -411,6 +530,7 @@ export function confirmDispatch(type) {
         showToast(`Refilling trough to full (${CONFIG.MAX_WATER_L.toFixed(1)} L) — ${penName}`);
         if (pen) {
             pen.refilling = true;
+            pen.waterFault = false;
             if (pen.alerts) {
                 pen.alerts.unshift({
                     time: currentTimeStr(),
@@ -426,6 +546,57 @@ export function confirmDispatch(type) {
     closeModal("override-modal");
     updateLivePenControl(state.currentPen);
     setTimeout(() => loadPenControlData(state.currentPen), 200);
+}
+
+/* Caretaker Anomaly & Fault Restoration Handler */
+export async function restoreAnomaly(penId, target, event = null) {
+    if (event) {
+        event.stopPropagation();
+        event.preventDefault();
+    }
+
+    const id = String(penId || state.currentPen);
+    const pen = penData[id];
+
+    const labels = {
+        water: "Water source refilled — auto-refilling restored!",
+        feed: "Feed hopper restored — scheduled feeding resumed!",
+        nh3: "Ammonia alert acknowledged — monitoring resumed!",
+        all: "All system faults cleared and auto-features restored!"
+    };
+
+    // Optimistic UI update
+    if (pen) {
+        if (target === "water" || target === "all") {
+            pen.waterFault = false;
+            pen.waterAlertActive = false;
+        }
+        if (target === "feed" || target === "all") {
+            pen.feedFault = false;
+        }
+        if (target === "nh3" || target === "all") {
+            pen.nh3AlertActive = false;
+        }
+        renderDashboard();
+        updateLivePenControl(id);
+    }
+
+    showToast(labels[target] || "System features restored");
+
+    try {
+        await fetch(`/api/pens/${id}/restore`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ target })
+        });
+    } catch (err) {
+        console.error("[DASHBOARD] Failed to call /restore endpoint:", err);
+        if (window.sendHardwareCommand) {
+            if (target === "water") window.sendHardwareCommand("RESTORE_WATER");
+            else if (target === "feed") window.sendHardwareCommand("RESTORE_FEED");
+            else if (target === "all") window.sendHardwareCommand("RESET");
+        }
+    }
 }
 
 /* ════ Caretaker Phone Settings & Live Test SMS ════ */

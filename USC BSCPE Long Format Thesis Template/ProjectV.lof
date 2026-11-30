@@ -4,7 +4,7 @@
 \contentsline {figure}{\numberline {3.1}{\ignorespaces Conceptual Framework}}{13}{figure.caption.12}%
 \contentsline {figure}{\numberline {3.2}{\ignorespaces System Flowchart}}{15}{figure.caption.13}%
 \contentsline {figure}{\numberline {3.3}{\ignorespaces 3D Visualization of the System Deployment in a Piggery Environment}}{16}{figure.caption.14}%
-\contentsline {figure}{\numberline {3.4}{\ignorespaces Data Flow Pipeline Flowchart}}{18}{figure.caption.15}%
+\contentsline {figure}{\numberline {3.4}{\ignorespaces Data Flow Pipeline Flowchart}}{19}{figure.caption.15}%
 \contentsline {figure}{\numberline {3.5}{\ignorespaces ESP32 Edge Node Firmware Flowchart (Dual-Core)}}{20}{figure.caption.16}%
 \contentsline {figure}{\numberline {3.6}{\ignorespaces Main Control Module}}{22}{figure.caption.17}%
 \contentsline {figure}{\numberline {3.7}{\ignorespaces Cone Dimensions}}{23}{figure.caption.18}%
@@ -20,8 +20,34 @@
 \contentsline {figure}{\numberline {3.17}{\ignorespaces LoRa-SMS Alert Pipeline Flowchart}}{32}{figure.caption.28}%
 \contentsline {figure}{\numberline {3.18}{\ignorespaces Main Dashboard Screen}}{33}{figure.caption.29}%
 \contentsline {figure}{\numberline {3.19}{\ignorespaces Pen Control Screen}}{34}{figure.caption.30}%
-\contentsline {figure}{\numberline {3.20}{\ignorespaces Feed Settings Screen}}{36}{figure.caption.31}%
-\contentsline {figure}{\numberline {3.21}{\ignorespaces Anomaly Detection Flowchart}}{40}{figure.caption.32}%
+\contentsline {figure}{\numberline {3.20}{\ignorespaces Feed Settings Screen}}{35}{figure.caption.31}%
+\contentsline {figure}{\numberline {3.21}{\ignorespaces Anomaly Detection Flowchart}}{39}{figure.caption.32}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {4.1}{\ignorespaces Feed Dispensing Accuracy (FDA) Evaluation Across 30 Trials: (Top) Target vs. Actual Mass delivered; (Bottom) Per-trial FDA percentage compared against the $95.0\%$ pass ceiling and the $99.34\%$ overall mean.}}{57}{figure.caption.35}%
+\contentsline {figure}{\numberline {4.2}{\ignorespaces Automated Schedule Execution Evaluation: (Left) Trigger time offset (seconds) across all 9 scheduled events against the $\pm 30$\,s tolerance limit; (Right) Target mass versus actual delivered mass during autonomous execution.}}{58}{figure.caption.37}%
+\contentsline {figure}{\numberline {4.3}{\ignorespaces Load Cell Calibration Linearity and Error Profiles across Pens 1, 2, and 3: (Left) Measured weight versus certified reference weight showing linear fit ($R^2 > 0.9999$); (Right) Relative error percentages across 0--5000\,g against the $\pm 2.0\%$ pass ceiling.}}{60}{figure.caption.39}%
+\contentsline {figure}{\numberline {4.4}{\ignorespaces Water Level Ultrasonic Sensor Depth Validation: (Left) Measured ultrasonic depth versus manual dipstick reference across Pens 1, 2, and 3 showing linear tracking; (Right) Absolute depth error profile across 5--25\,cm depths compared against the $\pm 1.0$\,cm threshold and $0.157$\,cm overall mean.}}{61}{figure.caption.41}%
+\contentsline {figure}{\numberline {4.5}{\ignorespaces Automated Water Refill Verification Across 30 Cycles: (Top) Pre-refill trigger levels consistently initiating below the 2.0\,L threshold; (Bottom) Final refilled volume adhering to the 5.0\,L full-capacity cutoff.}}{63}{figure.caption.43}%
+\contentsline {figure}{\numberline {4.6}{\ignorespaces Manual Water Override Performance on Screen 5: (Left) Target requested volume versus delivered volume across 30 trials; (Right) Solenoid response delay across the RS-485 network adhering to sub-second near-real-time boundaries (mean = $0.473$\,s).}}{63}{figure.caption.45}%
+\contentsline {figure}{\numberline {4.7}{\ignorespaces MQ-135 Sensor Thermal Stabilization: (Left) Asymptotic decay of clean air voltage $V_{rl}$ and corresponding surface resistance $R_s$ across the 48-hour preheating burn-in; (Right) Reference baseline resistance $R_0$ converging to $10.84$\,k$\Omega $.}}{66}{figure.caption.48}%
+\contentsline {figure}{\numberline {4.8}{\ignorespaces Controlled Ammonia Exposure Performance: (Left) Measured ammonia concentrations categorized into Normal, Caution, Warning, and Critical safety bands against the 25.0\,ppm OSHA limit; (Right) Sub-second edge detection and MODBUS transmission latency across all 10 trials (mean = $0.76$\,s).}}{67}{figure.caption.51}%
+\contentsline {figure}{\numberline {4.9}{\ignorespaces Dynamic Ammonia Mitigation Cycle: Progression from pre-cleaning critical contamination ($27.4$\,ppm) to post-wash caution ($14.8$\,ppm) and ventilated normal baseline ($6.5$\,ppm), correlating sensor telemetry with physical barn sanitation.}}{67}{figure.caption.54}%
+\contentsline {figure}{\numberline {4.10}{\ignorespaces System Performance and Reliability Verification: (Left) Data display latency across 50 consecutive poll cycles compared against the 2.0\,s mean and 3.0\,s peak thresholds; (Right) 72-hour continuous operational uptime ($99.44\%$) and database record completeness ($99.80\%$).}}{69}{figure.caption.56}%
+\contentsline {figure}{\numberline {4.11}{\ignorespaces Alert Response Accuracy (ARA) Analysis: (Left) Distribution of 20 induced anomaly conditions across feeding, hydration, and air-quality domains; (Right) 100\% True Positive detection rate vs. the 90.0\% pass requirement.}}{71}{figure.caption.59}%
+\contentsline {figure}{\numberline {4.12}{\ignorespaces Remote Alert Notification Pipeline Performance: (Left) End-to-end transit latency across all 5 emergency alert dispatches compared against the 30.0\,s threshold; (Right) SMS Delivery Rate ($SDR = 100\%$) and Alert ID matching fidelity.}}{73}{figure.caption.61}%
+\contentsline {figure}{\numberline {4.13}{\ignorespaces Manual Labor Reduction (MLR) Verification: (Left) Task duration comparison between manual and system-assisted workflows; (Right) Percentage labor reduction per task and total routine reduction ($84.00\%$) against the $25.0\%$ pass requirement.}}{74}{figure.caption.63}%
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
+\addvspace {10\p@ }
 \addvspace {10\p@ }
 \addvspace {10\p@ }
 \addvspace {10\p@ }

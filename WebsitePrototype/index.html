@@ -104,6 +104,9 @@
                     <span class="hint">Live dashboard preview for demonstration</span>
                 </div>
 
+                <!-- Dynamic Anomaly Lockout & Caretaker Resolution Banner -->
+                <div id="fault-resolution-container" class="fault-resolution-container" style="display: none;"></div>
+
                 <div class="control-layout">
                     <!-- Left column: chart + alert log -->
                     <div class="left-column">
@@ -155,6 +158,15 @@
                             <div class="panel-header">
                                 <span class="panel-title">Feeding Program</span>
                                 <span class="panel-tag">SQLite Schedule</span>
+                            </div>
+                            <div id="live-feed-dispense-row" class="live-feed-row" style="display: none;">
+                                <div class="live-feed-top">
+                                    <span class="live-feed-label">Trough Weight <span id="feed-dispense-pill" class="dispense-live-pill">🌾 Dispensing</span></span>
+                                    <strong id="feed-live-weight" class="live-feed-val">0.00 kg</strong>
+                                </div>
+                                <div class="progress-track" style="margin-top: 5px;">
+                                    <div class="progress-fill dispensing" id="feed-bar-fill"></div>
+                                </div>
                             </div>
                             <div class="schedule-list" id="schedule-container"></div>
                             <button class="secondary-btn" onclick="openModal('feed-modal')">Edit Program</button>

@@ -1083,3 +1083,220 @@ input.wide { width: 90px; }
     0% { filter: brightness(0.95); }
     100% { filter: brightness(1.3); }
 }
+
+/* ─── Live Feed Dispensing Indicators & Screen 2 Feed Bar ─── */
+.dispense-live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--green);
+    background: rgba(78, 204, 163, 0.16);
+    border: 1px solid rgba(78, 204, 163, 0.45);
+    padding: 2px 8px;
+    border-radius: 999px;
+    margin-left: 6px;
+    vertical-align: middle;
+    animation: pulseRefill 1.1s ease-in-out infinite alternate;
+}
+
+.dispense-mini-tag {
+    display: inline-block;
+    font-size: 0.64rem;
+    font-weight: 700;
+    color: var(--green);
+    background: rgba(78, 204, 163, 0.16);
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-left: 6px;
+    animation: pulseRefill 1.1s ease-in-out infinite alternate;
+}
+
+.fault-mini-tag {
+    display: inline-block;
+    font-size: 0.64rem;
+    font-weight: 700;
+    color: var(--red);
+    background: rgba(240, 94, 106, 0.18);
+    border: 1px solid rgba(240, 94, 106, 0.35);
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-left: 6px;
+}
+
+.progress-fill.dispensing {
+    background: linear-gradient(90deg, #10b981 0%, #4ecca3 50%, #a7f3d0 100%) !important;
+    box-shadow: 0 0 14px rgba(78, 204, 163, 0.7);
+    animation: refillGlow 1.3s ease-in-out infinite alternate;
+}
+
+.live-feed-row {
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    margin-bottom: 10px;
+}
+
+.live-feed-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.live-feed-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+}
+
+.live-feed-val {
+    font-size: 0.95rem;
+    font-weight: 800;
+    color: var(--green);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ─── Anomaly Fault Lockout Banners & Caretaker Restore Buttons ─── */
+.fault-resolution-container {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.fault-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid rgba(240, 94, 106, 0.45);
+    background: linear-gradient(135deg, rgba(240, 94, 106, 0.16), rgba(180, 30, 45, 0.1));
+    box-shadow: 0 4px 18px rgba(240, 94, 106, 0.15);
+    flex-wrap: wrap;
+}
+
+.fault-banner.warning {
+    border-color: rgba(245, 200, 66, 0.45);
+    background: linear-gradient(135deg, rgba(245, 200, 66, 0.14), rgba(212, 160, 23, 0.08));
+    box-shadow: 0 4px 18px rgba(245, 200, 66, 0.12);
+}
+
+.fault-banner-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 220px;
+}
+
+.fault-banner-info strong {
+    font-size: 0.84rem;
+    font-weight: 800;
+    color: var(--text);
+}
+
+.fault-banner-info span {
+    font-size: 0.72rem;
+    color: var(--muted);
+    line-height: 1.35;
+}
+
+.restore-action-btn {
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: none;
+    font-size: 0.78rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+    white-space: nowrap;
+    transition: filter 0.15s, transform 0.1s, box-shadow 0.15s;
+}
+
+.restore-action-btn.water {
+    background: linear-gradient(135deg, var(--cyan), #0284c7);
+    color: #02101a;
+    box-shadow: 0 4px 16px rgba(56, 189, 248, 0.35);
+}
+
+.restore-action-btn.feed {
+    background: linear-gradient(135deg, var(--green), #2da87a);
+    color: #02100a;
+    box-shadow: 0 4px 16px rgba(78, 204, 163, 0.35);
+}
+
+.restore-action-btn.nh3 {
+    background: linear-gradient(135deg, var(--yellow), #d4a017);
+    color: #161002;
+    box-shadow: 0 4px 16px rgba(245, 200, 66, 0.3);
+}
+
+.restore-action-btn:hover { filter: brightness(1.08); }
+.restore-action-btn:active { transform: scale(0.96); }
+
+/* Compact Pen Card Restore Controls (Screen 1) */
+.card-restore-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.card-fault-row {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: rgba(240, 94, 106, 0.12);
+    border: 1px solid rgba(240, 94, 106, 0.35);
+}
+
+.card-fault-row.warning {
+    background: rgba(245, 200, 66, 0.1);
+    border-color: rgba(245, 200, 66, 0.35);
+}
+
+.card-fault-msg {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.restore-mini-btn {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: none;
+    font-size: 0.72rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+    transition: filter 0.15s, transform 0.1s;
+}
+
+.restore-mini-btn.water {
+    background: linear-gradient(135deg, var(--cyan), #0284c7);
+    color: #02101a;
+}
+
+.restore-mini-btn.feed {
+    background: linear-gradient(135deg, var(--green), #2da87a);
+    color: #02100a;
+}
+
+.restore-mini-btn.nh3 {
+    background: linear-gradient(135deg, var(--yellow), #d4a017);
+    color: #161002;
+}
+
+.restore-mini-btn:hover { filter: brightness(1.08); }
+.restore-mini-btn:active { transform: scale(0.97); }

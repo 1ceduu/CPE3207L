@@ -1,0 +1,127 @@
+% ******************************* Thesis Appendix M ****************************
+\chapter{Project Specifications}
+\label{appendix:project_specifications}
+
+This appendix presents the consolidated technical specifications for the Integrated Automated Feeding and Watering System with Centralized Data Monitoring for Commercial Piggeries. The tables detail the physical and structural enclosures, volumetric dimensions, embedded and host hardware architectures, software modules, and operational parameters governing the deployed prototype.
+
+\clearpage
+
+% --- Page 1 of Tables: Table M.1 and Table M.2 ---
+\begin{table}[htbp!]
+\centering
+\caption{Physical, Mechanical, and Enclosure Specifications}
+\label{tab:spec_physical}
+\small
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{width=\textwidth}
+\begin{tabular}{|p{0.28\textwidth}|p{0.68\textwidth}|}
+\hline
+\textbf{Item} & \textbf{Specification} \\ \hline
+Central Feed Hopper & $0.180\text{ m}^3$ ($\approx 120\text{ kg}$ swine feed capacity) truncated rectangular pyramid (frustum) fabricated from commercial galvanized sheet metal and food-grade PVC; $60^\circ$ internal wall slants prevent bridging and caking; bottom discharge aperture ($10\text{ cm} \times 10\text{ cm}$) mated to auger flange; manual moisture-tight hinged lid with rubber seal gasket. \\ \hline
+Feed Metering and Delivery & Horizontal Archimedes auger screw in a $50\text{ mm}$ food-grade PVC conduit driven by a NEMA 17 stepper motor; 12\,V DC push-pull solenoid cutoff valve at each pen inlet for clean gravimetric cutoff and pipe clearing. \\ \hline
+Per-Pen Feed Trough & Heavy-duty food-grade stainless steel (SUS304) trough ($40\text{ cm} \times 20\text{ cm} \times 30\text{ cm}$), cantilevered on a $10\text{ kg}$ aluminum bar-type load cell assembly with mechanical overload stops. \\ \hline
+Water Trough and Refill & $5.0\text{ L}$ food-grade reservoir ($30\text{ cm} \times 25\text{ cm} \times 20\text{ cm}$) with $21.8\text{ cm}$ active liquid depth span; 12\,V DC normally-closed food-grade brass/nylon solenoid valve (1/2-inch NPT inlet); overhead waterproof ultrasonic sensor mounted in a vertical PVC guide tube. \\ \hline
+Electronic Enclosures & IP65-rated weatherproof ABS junction boxes with silicone perimeter gaskets, stainless steel latches, and PG7/PG9 compression glands; isolates microcontrollers and power circuits from ammonia vapors, humidity, and pen washdowns. \\ \hline
+Installation and Pen Layout & Modular 3-pen commercial piggery deployment; central hopper, kiosk console, and water manifold mounted on an elevated structural steel frame adjacent to pens; RS-485 bus and 12\,V DC power lines routed through rigid PVC conduits elevated above floor slurry. \\ \hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\vspace{0.8em}
+
+\begin{table}[htbp!]
+\centering
+\caption{Physical and Volumetric Dimensions}
+\label{tab:spec_dimensions}
+\small
+\renewcommand{\arraystretch}{1.12}
+\begin{adjustbox}{width=\textwidth}
+\begin{tabular}{|l|c|c|c|c|l|}
+\hline
+\textbf{Assembly / Part} & \textbf{Pen / Location} & \textbf{Count} & \textbf{W $\times$ H $\times$ D (in)} & \textbf{W $\times$ H $\times$ D (cm)} & \textbf{Capacity / Working Volume} \\ \hline
+Central Hopper (Upper Box) & Central Station & 1 & $40.2 \times 8.3 \times 19.7$ & $102.0 \times 21.0 \times 50.0$ & $0.105\text{ m}^3$ ($105.0\text{ L}$) \\ \hline
+Central Hopper (Frustum) & Central Station & 1 & $39.4 \times 13.8 \times 19.7$ & $100.0 \times 35.0 \times 50.0$ & $0.075\text{ m}^3$ ($75.0\text{ L}$) \\ \hline
+Central Hopper Total Assembly & Central Station & 1 & $40.2 \times 22.0 \times 19.7$ & $102.0 \times 56.0 \times 50.0$ & $0.180\text{ m}^3$ ($\approx 120\text{ kg}$ feed) \\ \hline
+Feed Trough Assembly & Pens 1, 2, 3 & 3 & $15.7 \times 7.9 \times 11.8$ & $40.0 \times 20.0 \times 30.0$ & $5.0\text{ kg}$ gravimetric load \\ \hline
+Water Trough Reservoir & Pens 1, 2, 3 & 3 & $11.8 \times 9.8 \times 7.9$ & $30.0 \times 25.0 \times 20.0$ & $5.0\text{ L}$ ($21.8\text{ cm}$ depth) \\ \hline
+Central Kiosk Enclosure & Central Station & 1 & $11.0 \times 8.7 \times 4.7$ & $28.0 \times 22.0 \times 12.0$ & IP65 Housing (RPi + LCD) \\ \hline
+Edge Feeder Node Enclosure & Pens 1, 2, 3 & 3 & $7.9 \times 5.9 \times 3.9$ & $20.0 \times 15.0 \times 10.0$ & IP65 Node Enclosure \\ \hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\clearpage
+
+% --- Page 2 of Tables: Table M.3 and Table M.4 ---
+\begin{table}[htbp!]
+\centering
+\caption{Hardware Specifications}
+\label{tab:spec_hardware}
+\small
+\renewcommand{\arraystretch}{1.08}
+\begin{adjustbox}{width=\textwidth}
+\begin{tabular}{|p{0.28\textwidth}|p{0.68\textwidth}|}
+\hline
+\textbf{Component} & \textbf{Specification} \\ \hline
+Central Controller & Raspberry Pi 4 Model B (Broadcom BCM2711 quad-core Cortex-A72 @ 1.5\,GHz, 4\,GB LPDDR4 RAM), running Raspberry Pi OS (64-bit); SanDisk High Endurance MicroSD card hosting local SQLite database and backend services. \\ \hline
+Edge Feeder Node MCUs & 3 $\times$ ESP32-WROOM-32 (Xtensa dual-core 32-bit LX6 @ 240\,MHz, 520\,KB SRAM, 4\,MB Flash); FreeRTOS dual-core task scheduling (Core 0: sensor polling; Core 1: MODBUS RTU slave stack). \\ \hline
+Gravimetric Feed Sensors & 3 $\times$ $10\text{ kg}$ bar-type aluminum strain-gauge load cells (rated output $1.0 \pm 0.1\text{ mV/V}$) interfaced to HX711 24-bit sigma-delta ADCs; piecewise linear multi-point calibration ($0$--$5000\text{ g}$ in $500\text{ g}$ intervals) with $3.0\text{ g}$ noise deadband filter. \\ \hline
+Water Level Sensors & 3 $\times$ JSN-SR04T / AJ-SR04M sealed waterproof ultrasonic transducer modules ($20$--$600\text{ cm}$ range, 40\,kHz frequency, 5\,V DC logic with resistor voltage divider protection); $66.0\text{ cm}$ empty datum, $44.2\text{ cm}$ full water line. \\ \hline
+Ammonia Gas Sensors & 3 $\times$ MQ-135 electrochemical gas sensors with $\text{SnO}_2$ semiconductor layer, calibrated for ambient ammonia ($\text{NH}_3$) vapor detection across 10--300\,ppm; analog output connected to ESP32 ADC via $10\text{ k}\Omega$ / $20\text{ k}\Omega$ voltage divider. \\ \hline
+Actuator Subsystem & 1 $\times$ NEMA 17 stepper motor (17HS4401, $1.8^\circ$ step angle, $40\text{ N}\cdot\text{cm}$ holding torque) driven by DRV8825 stepper driver with 1/32 microstepping and trapezoidal ramping; 3 $\times$ 12\,V DC push-pull feed cutoff solenoids; 3 $\times$ 12\,V DC normally-closed water solenoid valves; switched via 2-channel 5\,V optocoupled relay modules. \\ \hline
+Kiosk Display & 7.0-inch capacitive multi-touch LCD panel ($1024 \times 600$ native resolution, HDMI video interface, USB capacitive touch controller), mounted in custom kiosk faceplate running fullscreen Chromium. \\ \hline
+Wired Communication Bus & EIA/TIA-485 (RS-485) half-duplex differential bus with MAX485 transceivers, shielded twisted-pair cabling (24 AWG), $120\,\Omega$ bus termination resistors; MODBUS RTU protocol operating at 115,200 baud for feeder nodes and 9,600 baud for actuation. \\ \hline
+Remote Alert Gateway & Ai-Thinker Ra-02 LoRa transceiver module (Semtech SX1278, 433\,MHz ISM band, SPI interface) communicating with outdoor gateway; Air780E / A7670 LTE Cat-1 cellular module executing AT+CMGS commands for SMS dispatch. \\ \hline
+Power Supply & Mean Well 12\,V 10\,A (120\,W) industrial switching power supply; LM2596 / MP1584 step-down buck regulators providing stable 5.0\,V and 3.3\,V rails; uninterruptible power supply (UPS) module with dual 18650 Li-ion cells (3.7\,V, 2600\,mAh) for brownout protection. \\ \hline
+Expansion Capacity & RS-485 bus supports up to 32 addressable nodes across 1,200\,m without repeaters; backend database schema and MODBUS poller support plug-and-play node addition via address incrementation. \\ \hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\vspace{0.8em}
+
+\begin{table}[htbp!]
+\centering
+\caption{Software Specifications}
+\label{tab:spec_software}
+\small
+\renewcommand{\arraystretch}{1.08}
+\begin{adjustbox}{width=\textwidth}
+\begin{tabular}{|p{0.28\textwidth}|p{0.68\textwidth}|}
+\hline
+\textbf{Part} & \textbf{Specification} \\ \hline
+Backend (Raspberry Pi) & Python 3.11 with Flask REST API, PySerial, PyModbus RTU master engine; multi-threaded daemons managing cyclical polling, analytical processing, database persistence, and alert dispatch. \\ \hline
+Local Database & SQLite 3 with Write-Ahead Logging (WAL) mode enabled; ACID-compliant transaction handling; batched commits every 5.0\,s to extend SD card flash memory endurance. \\ \hline
+Kiosk Interface & Lightweight client-side application developed in HTML5, CSS3, and JavaScript (ES6+); uses Chart.js for real-time time-series telemetry plots and danger-zone threshold lines; running in Chromium Kiosk Mode (\texttt{--kiosk}). \\ \hline
+Edge Node Firmware & ESP-IDF / Arduino C++ running under FreeRTOS; Core 0 executes 10\,Hz sensor acquisition, 3-sample ring buffer smoothing, and outlier rejection; Core 1 handles MODBUS RTU register serving and CRC-16 validation. \\ \hline
+Remote Gateway Firmware & ESP32 FreeRTOS sketch controlling SX1278 LoRa receiver and LTE Cat-1 modem; parses 11-byte binary alert packets (\texttt{>IBBBI}) and dispatches formatted text SMS notifications. \\ \hline
+Analytical Anomaly Engine & 14-session rolling-window statistical baseline ($\mu_{t-1,N}$, $\sigma_{t-1,N}$); flags mild drop ($\geq 20\%$ for 2 consecutive sessions) and critical drop ($\geq 30\%$ single session); suppresses false alerts during 14-session silent calibration window. \\ \hline
+Deployment and Tools & Arduino IDE 2.x, KiCad 8.0 EDA suite for schematic capture and PCB layout, Python virtual environments (\texttt{venv}), and Git version control. \\ \hline
+\end{tabular}
+\end{adjustbox}
+\end{table}
+
+\clearpage
+
+% --- Page 3 of Tables: Table M.5 ---
+\begin{table}[htbp!]
+\centering
+\caption{Operating Parameters, Security and Data Protection}
+\label{tab:spec_operating}
+\small
+\renewcommand{\arraystretch}{1.15}
+\begin{adjustbox}{width=\textwidth}
+\begin{tabular}{|p{0.28\textwidth}|p{0.68\textwidth}|}
+\hline
+\textbf{Parameter} & \textbf{Specification} \\ \hline
+Feed Dispensing Cycle & Automated morning (06:00) and midday (12:00) cycles; minimum manual dispatch 0.5\,kg, step 0.5\,kg; closed-loop feedback stops auger when target mass is reached; 20\,s thermal safety cutoff. \\ \hline
+Water Refilling Control & Configurable threshold from 10\% to 80\% (default 40\% / 2.0\,L); solenoid opens until 100\% full (5.0\,L); 45\,s inactivity timeout protects against pipe rupture or valve failure. \\ \hline
+Ammonia Safety Limits & Continuous ambient monitoring; Normal: $<10$\,ppm; Caution: $10$--$19$\,ppm; Warning: $20$--$24$\,ppm (dashboard alert); Critical: $\geq 25$\,ppm (OSHA permissible limit; immediate LoRa and SMS dispatch). \\ \hline
+MODBUS Polling Cycle & Master polls each feeder node sequentially every 1.0\,s; 500\,ms communication timeout with 3-retry packet recovery; CRC-16 error detection ensuring $\leq 1\%$ packet loss. \\ \hline
+Communication Security & Hardwired differential RS-485 bus inside grounded conduit; zero wireless footprint inside pen units prevents remote RF sniffing; local Flask server bound strictly to localhost (\texttt{127.0.0.1:5000}) with no external internet port exposure. \\ \hline
+Access Control & Touchscreen kiosk authenticated via caretaker PIN; physical keylock on electronics enclosure; dedicated active-high hardware override button (pin RA0 / GPIO 15) accessible during emergencies. \\ \hline
+Alert Notification Pipeline & Binary 11-byte LoRa packet broadcast over 433\,MHz; outdoor gateway bundles non-critical events (60\,s queue) or transmits critical warnings immediately; SMS delivered to registered caretaker phone (+63 906 394 8224) within 5.2 seconds average latency. \\ \hline
+Data Retention (RA 10173) & Telemetry stored locally in SQLite database; rolling circular logs retain high-frequency data for 90 days, daily aggregated summaries retained for 12 months; farm caretaker names and phone numbers stored with restricted access in accordance with the Data Privacy Act of 2012. \\ \hline
+\end{tabular}
+\end{adjustbox}
+\end{table}

@@ -17,6 +17,7 @@ matching both WebsitePrototype/app.js & ui.js and the thesis backend specificati
   - GET  /api/status                    -> System health & 72h uptime (Usys)
 """
 
+import time
 import logging
 from flask import Flask, jsonify, request, send_from_directory
 
@@ -50,6 +51,7 @@ def build_frontend_pen_object(pen_id, live_data):
     """
     import database as db
     import analytical_engine as ae
+    import command_service as cs
 
     water_pct = round(float(live_data.get('water_pct', live_data.get('waterLevel', 0.0))), 1)
     nh3_ppm   = round(float(live_data.get('nh3_ppm', live_data.get('nh3', 0.0))), 1)
@@ -58,7 +60,15 @@ def build_frontend_pen_object(pen_id, live_data):
     else:
         feed_kg = round(float(live_data.get('feedRemaining', 0.0)), 2)
 
-    status, status_class = ae.classify_status(water_pct, nh3_ppm)
+    water_fault = bool(live_data.get('water_fault', False)) or cs.is_water_fault_latched(pen_id)
+    feed_fault  = bool(live_data.get('feed_fault', False)) or cs.is_feed_fault_latched(pen_id)
+    nh3_active  = ae.is_incident_active(pen_id, 'air')
+    water_active = ae.is_incident_active(pen_id, 'water')
+
+    if water_fault or feed_fault:
+        status, status_class = ('Fault Paused', 'critical')
+    else:
+        status, status_class = ae.classify_status(water_pct, nh3_ppm)
     card_class = status_class if status_class in ('warning', 'critical') else ""
 
     pen_cfg = db.get_pen_config(pen_id) or {}
@@ -116,6 +126,13 @@ def build_frontend_pen_object(pen_id, live_data):
         'feedRemaining': feed_kg,
         'waterLevel': water_pct,
         'refilling': bool(live_data.get('refilling', False)),
+        'dispensing': bool(live_data.get('dispensing', False)),
+        'dispensedGrams': float(live_data.get('dispensed_g', 0.0)),
+        'targetGrams': int(live_data.get('target_g', 0)),
+        'waterFault': water_fault,
+        'feedFault': feed_fault,
+        'nh3AlertActive': nh3_active,
+        'waterAlertActive': water_active,
         'nh3': nh3_ppm,
         'status': status,
         'statusClass': status_class,
@@ -255,6 +272,33 @@ def create_app():
         db.update_water_threshold(pen_id, threshold)
         poller.send_usb_command(f"THRESH {threshold}")
         return jsonify({'status': 'ok', 'pen_id': pen_id, 'threshold': threshold})
+
+    @app.route('/api/pens/<int:pen_id>/restore', methods=['POST'])
+    def restore_pen_anomaly_ui(pen_id):
+        """Caretaker-confirmed anomaly restoration: POST /api/pens/<id>/restore."""
+        import command_service as cs
+        import analytical_engine as ae
+        import database as db
+        import poller
+
+        data = request.get_json(silent=True) or {}
+        target = str(data.get('target', 'all')).lower().strip()
+        restored = []
+
+        if target in ('water', 'all'):
+            cs.restore_water_fault(pen_id)
+            restored.append('water')
+        if target in ('feed', 'all'):
+            cs.restore_feed_fault(pen_id)
+            restored.append('feed')
+        if target in ('nh3', 'air', 'all'):
+            ae.acknowledge_incident(pen_id, 'air')
+            db.log_alert(pen_id, 'status', 'info', 'Caretaker confirmed pen cleaned/ventilated — ammonia alert acknowledged')
+            restored.append('nh3')
+        if target == 'all':
+            poller.send_usb_command("RESET")
+
+        return jsonify({'status': 'restored', 'pen_id': pen_id, 'restored': restored})
 
     # ──────────────────────────────────────────────────────────────
     # Caretaker Alert Contact Endpoints

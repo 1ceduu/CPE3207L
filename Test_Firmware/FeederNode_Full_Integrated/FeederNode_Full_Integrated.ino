@@ -22,7 +22,11 @@
      - Built-in, Zero-Dependency RS-485 MODBUS RTU Slave Engine (FC 0x03 & FC 0x06)
      - Dual-Core FreeRTOS:
          * Core 0: Background Sensor Acquisition Task & USB JSON Telemetry Stream
-         * Core 1: RS-485 MODBUS RTU Slave Stack & Serial Diagnostic Command Engine
+                   (sensorTask, pinned via xTaskCreatePinnedToCore)
+         * Core 1: RS-485 MODBUS RTU Slave Stack, Closed-Loop Actuation &
+                   Serial Diagnostic Command Engine (Arduino loopTask)
+         * MODBUS writes that start long actions (dispense / refill) are acknowledged
+           immediately and executed afterwards, so master retries never double-dispense.
      - Interactive USB Serial Command Line (115200 baud) for standalone bench testing
 
   REQUIRED ARDUINO LIBRARY:
@@ -92,6 +96,7 @@
 #define ACTUATOR_FLAG_WATER_VALVE_ACTIVE  (1 << 2)
 #define ACTUATOR_FLAG_THERMAL_TIMEOUT     (1 << 3)
 #define ACTUATOR_FLAG_ESTOP_ACTIVE        (1 << 4)
+#define ACTUATOR_FLAG_WATER_TIMEOUT       (1 << 5)
 
 // ===================================================================================
 // GLOBAL OBJECTS & SHARED STATE
@@ -211,9 +216,27 @@ float interpolateWeight(double rawDelta) {
   return (float)(rawDelta / hx711CalFactor);
 }
 
+// ===================================================================================
+// FREERTOS SYNCHRONIZATION (Dual-Core)
+// telemetryMutex : guards the shared MODBUS telemetry registers (Core 0 writes, Core 1 reads)
+// sensorMutex    : RECURSIVE mutex granting exclusive ownership of the HX711 and ultrasonic
+//                  hardware. The Core 0 sensor task holds it for each acquisition cycle; Core 1
+//                  holds it for the whole of a closed-loop dispense/refill or a USB diagnostic
+//                  command, so the two cores never bit-bang the same sensor at the same time.
+// ===================================================================================
+SemaphoreHandle_t telemetryMutex   = NULL;
+SemaphoreHandle_t sensorMutex      = NULL;
+TaskHandle_t      sensorTaskHandle = NULL;
+
+struct SensorLock {
+  SensorLock()  { xSemaphoreTakeRecursive(sensorMutex, portMAX_DELAY); }
+  ~SensorLock() { xSemaphoreGiveRecursive(sensorMutex); }
+};
+
 float getCalibratedWeightGrams(byte samples = 1, unsigned long timeoutMs = 150) {
+  SensorLock lock;
   if (!scaleInitialized) {
-    scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
+    scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true, false);
     scaleInitialized = true;
     scale.set_scale(hx711CalFactor);
   }
@@ -249,9 +272,6 @@ float getCalibratedWeightGrams(byte samples = 1, unsigned long timeoutMs = 150) 
   return grams;
 }
 
-SemaphoreHandle_t telemetryMutex;
-SemaphoreHandle_t sensorMutex;
-
 // Stepper Configuration
 uint8_t  stepperMicrostep          = DEFAULT_MICROSTEP;
 long     stepperCruiseRpm          = DEFAULT_CRUISE_RPM;
@@ -273,10 +293,11 @@ float cachedNh3Ppm   = 0.0f;
 
 // Auto Water Refill State & Configuration
 bool     autoRefillEnabled          = true;
-uint8_t  autoRefillThresholdPct     = 45;    // Trigger refill when water level < 45%
+uint8_t  autoRefillThresholdPct     = 40;    // Trigger refill when water level < 40% (Section VII default)
 uint32_t lastAutoRefillFinishedAt   = 0;
-const uint32_t AUTO_REFILL_COOLDOWN_MS = 15000; // 15s cooldown after refill completes
+const uint32_t AUTO_REFILL_COOLDOWN_MS = 60000; // 60s normal settling cooldown after successful refill
 int      consecutiveLowWaterCount   = 0;     // Debounce filter for low water trigger
+int      consecutiveWaterRecoverCnt = 0;     // Hysteresis counter to auto-clear water fault on recovery
 
 // Actuator Hardware State Variables
 bool feedGateState             = false;
@@ -284,32 +305,86 @@ bool waterValveState            = false;
 bool stepperActive              = false;
 bool thermalTimeoutTriggered    = false;
 bool estopActive                = false;
+bool waterTimeoutLatched        = false;     // Latched on WATER_TIMEOUT -> pauses auto-refill until restored
+bool feedTimeoutLatched         = false;     // Latched on FEED_TIMEOUT -> pauses scheduled feeding until restored
 
 uint32_t feedGateTurnedOnAt     = 0;
 uint32_t waterPulseEndsAt       = 0;
 bool     waterPulseActive       = false;
 
+// Actuation Ownership & Deferred MODBUS Commands
+// Long-running actions (closed-loop dispense / refill) are never executed inside the MODBUS
+// handler. The handler validates the request, queues it and replies immediately; the Core 1
+// main loop then runs it. This keeps the master from timing out and retrying, and a retry that
+// does arrive while an action is running is rejected as BUSY instead of starting a second one.
+volatile bool     actuationInProgress  = false;
+volatile uint16_t pendingDispenseGrams = 0;
+volatile uint8_t  pendingRefillPct     = 0;
+
+struct ActuationGuard {
+  ActuationGuard()  { actuationInProgress = true; }
+  ~ActuationGuard() { actuationInProgress = false; }
+};
+
+bool actuationBusy() {
+  return actuationInProgress || pendingDispenseGrams > 0 || pendingRefillPct > 0;
+}
+
 // Forward Function Declarations (Required for strict C++ compilation in PlatformIO / main.cpp)
+void     emitTelemetryJson(float weightG, float waterPct, float distCm, float nh3Ppm,
+                           bool isRefilling = false, bool isDispensing = false,
+                           float dispensedG = 0.0f, uint16_t targetG = 0);
 float    readUltrasonicDistanceCm();
 void     setFeedGate(bool open);
 void     setWaterValve(bool open);
-bool     refillWaterTrough(uint8_t targetPct = 100);
+bool     refillWaterTrough(uint8_t targetPct = 100, bool isAuto = false);
 void     checkAutoRefill();
 void     triggerWaterPulse(uint32_t durationMs);
 uint32_t calculateStepDelayUs(long rpm);
 void     stepPulse(uint32_t halfPeriodUs);
 void     stepMotor(long totalSteps, bool clockwise = true);
-bool     dispenseFeedGrams(uint16_t targetGrams);
+bool     dispenseFeedGrams(uint16_t targetGrams, bool isScheduled = false);
 void     emergencyStop();
 void     resetSafetyFlags();
+void     restoreWaterFault();
+void     restoreFeedFault();
 uint16_t getActuatorStatusFlags();
 void     updateActuatorTimers();
 void     updateSensors();
+void     updateGasSensor();
+void     sensorTask(void *pvParameters);
 uint16_t calculateCRC(const uint8_t *buffer, uint16_t length);
 void     processModbusRTU();
 void     printHelpMenu();
 void     printStatus();
 void     processSerialCommand(String cmd);
+
+// ===================================================================================
+// UNIFIED REAL-TIME JSON TELEMETRY EMITTER
+// Keeps the Kiosk Dashboard & Raspberry Pi live during both idle and active actuation
+// ===================================================================================
+
+void emitTelemetryJson(float weightG, float waterPct, float distCm, float nh3Ppm,
+                       bool isRefilling, bool isDispensing,
+                       float dispensedG, uint16_t targetG) {
+  // Built in one buffer and sent with a single write: both cores emit telemetry, and a
+  // single UART write cannot be interleaved mid-line by the other core.
+  char buf[256];
+  int n = snprintf(buf, sizeof(buf),
+    "{\"telemetry\":{\"weight_g\":%.1f,\"water_pct\":%.1f,\"dist_cm\":%.1f,\"nh3_ppm\":%.1f,"
+    "\"refilling\":%s,\"dispensing\":%s,\"dispensed_g\":%.1f,\"target_g\":%u,"
+    "\"water_fault\":%s,\"feed_fault\":%s}}\r\n",
+    weightG, waterPct, distCm, nh3Ppm,
+    isRefilling ? "true" : "false",
+    isDispensing ? "true" : "false",
+    dispensedG, (unsigned)targetG,
+    waterTimeoutLatched ? "true" : "false",
+    (feedTimeoutLatched || thermalTimeoutTriggered) ? "true" : "false");
+  if (n > 0) {
+    if (n >= (int)sizeof(buf)) n = sizeof(buf) - 1;
+    Serial.write((const uint8_t *)buf, n);
+  }
+}
 
 // ===================================================================================
 // ACTUATOR DRIVER FUNCTIONS
@@ -353,11 +428,27 @@ void setWaterValve(bool open) {
   }
 }
 
-bool refillWaterTrough(uint8_t targetPct) {
+bool refillWaterTrough(uint8_t targetPct, bool isAuto) {
+  if (actuationInProgress) {
+    Serial.println(F("[BUSY] Water refill rejected: another closed-loop action is running."));
+    return false;
+  }
   if (estopActive) {
     Serial.println(F("[ERROR] Water refill blocked: E-Stop is ACTIVE!"));
     return false;
   }
+
+  if (isAuto && waterTimeoutLatched) {
+    return false; // Auto-refill is paused until water source is restored
+  }
+
+  if (!isAuto && waterTimeoutLatched) {
+    waterTimeoutLatched = false;
+    Serial.println(F("[WATER REFILL] Manual refill initiated -> water fault latch cleared."));
+  }
+
+  ActuationGuard busy;   // Marks the node BUSY for MODBUS until this function returns
+  SensorLock     lock;   // Core 1 owns the ultrasonic sensor for the whole refill
 
   // 1. Measure Initial Water Level
   float distCm = readUltrasonicDistanceCm();
@@ -383,6 +474,7 @@ bool refillWaterTrough(uint8_t targetPct) {
 
   if (currentPct >= (float)targetPct) {
     Serial.println(F("[WATER REFILL] Trough is ALREADY FULL. No refill needed.\n"));
+    waterTimeoutLatched = false;
     return true;
   }
 
@@ -397,6 +489,10 @@ bool refillWaterTrough(uint8_t targetPct) {
   float lastProgressPct = currentPct;
   uint32_t lastCheckTime = millis();
   int consecutiveFullCount = 0; // Debounce filter against water splash waves
+  bool timedOut = false;
+
+  // Immediately notify dashboard that refilling has begun
+  emitTelemetryJson((float)shared_weight_g, currentPct, distCm, cachedNh3Ppm, true, false);
 
   // 3. Closed-Loop Water Level Monitoring Loop
   while (!estopActive) {
@@ -422,16 +518,7 @@ bool refillWaterTrough(uint8_t targetPct) {
       }
 
       // Stream Real-Time JSON Telemetry so Dashboard & Kiosk Bridge update live
-      Serial.print(F("{\"telemetry\":{\"weight_g\":"));
-      Serial.print(shared_weight_g);
-      Serial.print(F(",\"water_pct\":"));
-      Serial.print(currentPct, 1);
-      Serial.print(F(",\"dist_cm\":"));
-      Serial.print(d, 1);
-      Serial.print(F(",\"nh3_ppm\":"));
-      Serial.print(cachedNh3Ppm, 1);
-      Serial.print(F(",\"refilling\":true"));
-      Serial.println(F("}}"));
+      emitTelemetryJson((float)shared_weight_g, currentPct, d, cachedNh3Ppm, true, false);
 
       // DYNAMIC TIMEOUT RESTART:
       // When significant water level rise occurs, restart the timeout timer!
@@ -494,14 +581,18 @@ bool refillWaterTrough(uint8_t targetPct) {
     // Safety Timeout Checks:
     // 1. Inactivity / Stall Timeout: Only triggers if NO significant water level rise occurs for 30s
     if (millis() - lastProgressTime >= waterStallTimeoutMs) {
+      timedOut = true;
+      waterTimeoutLatched = true;
       Serial.println(F("\n[WATER_TIMEOUT] No significant water level rise detected for >30s!"));
-      Serial.println(F("                Water supply dry, line shut, or pipe disconnected. Valve closed for safety."));
+      Serial.println(F("                Water supply dry, line shut, or pipe disconnected. Valve closed & AUTO-REFILL PAUSED."));
       break;
     }
 
     // 2. Absolute Hardware Fail-Safe (5 minutes)
     if (millis() - startTime >= maxAbsoluteRunMs) {
-      Serial.println(F("\n[WATER_TIMEOUT] Max absolute refill duration reached (300s). Valve closed for safety."));
+      timedOut = true;
+      waterTimeoutLatched = true;
+      Serial.println(F("\n[WATER_TIMEOUT] Max absolute refill duration reached (300s). Valve closed & AUTO-REFILL PAUSED."));
       break;
     }
   }
@@ -528,35 +619,24 @@ bool refillWaterTrough(uint8_t targetPct) {
     xSemaphoreGive(telemetryMutex);
   }
 
-  // Stream Final JSON Telemetry with refilling: false
-  Serial.print(F("{\"telemetry\":{\"weight_g\":"));
-  Serial.print(shared_weight_g);
-  Serial.print(F(",\"water_pct\":"));
-  Serial.print(finalPct, 1);
-  Serial.print(F(",\"dist_cm\":"));
-  Serial.print(finalDist, 1);
-  Serial.print(F(",\"nh3_ppm\":"));
-  Serial.print(cachedNh3Ppm, 1);
-  Serial.print(F(",\"refilling\":false"));
-  Serial.println(F("}}"));
+  if (!timedOut && !estopActive) {
+    waterTimeoutLatched = false;
+  }
+
+  // Stream Final JSON Telemetry with refilling: false and current fault status
+  emitTelemetryJson((float)shared_weight_g, finalPct, finalDist, cachedNh3Ppm, false, false);
 
   Serial.println(F("======================================================="));
   Serial.print(F("[REFILL SUMMARY] Final Water Level : ")); Serial.print(finalPct, 1); Serial.println(F(" %"));
-  Serial.println(F("                 Status            : Solenoid CLOSED (Full)"));
+  Serial.println(timedOut ? F("                 Status            : Solenoid CLOSED (FAULT PAUSED)") : F("                 Status            : Solenoid CLOSED (Full)"));
   Serial.println(F("=======================================================\n"));
 
   lastAutoRefillFinishedAt = millis();
-  return true;
+  return !timedOut;
 }
 
 void checkAutoRefill() {
-  if (!autoRefillEnabled || estopActive || stepperActive || feedGateState || waterValveState) {
-    consecutiveLowWaterCount = 0;
-    return;
-  }
-
-  // Cooldown check (minimum 15s after last refill completed)
-  if (millis() - lastAutoRefillFinishedAt < AUTO_REFILL_COOLDOWN_MS) {
+  if (!autoRefillEnabled || estopActive || actuationBusy() || stepperActive || feedGateState || waterValveState) {
     consecutiveLowWaterCount = 0;
     return;
   }
@@ -571,6 +651,30 @@ void checkAutoRefill() {
     currentWaterPct = shared_water_x10 / 10.0f;
     xSemaphoreGive(telemetryMutex);
   } else {
+    return;
+  }
+
+  // If water timeout fault is latched, block automatic valve cycling!
+  // Only auto-recover if the caretaker manually refilled the trough/tank above threshold + 3% hysteresis.
+  if (waterTimeoutLatched) {
+    consecutiveLowWaterCount = 0;
+    if (currentWaterPct >= (float)autoRefillThresholdPct + 3.0f) {
+      consecutiveWaterRecoverCnt++;
+      if (consecutiveWaterRecoverCnt >= 3) {
+        waterTimeoutLatched = false;
+        consecutiveWaterRecoverCnt = 0;
+        Serial.println(F("[FAULT_RESTORED] WATER - Water level recovered above threshold. Auto-refill resumed."));
+        emitTelemetryJson((float)shared_weight_g, currentWaterPct, cachedDistCm, cachedNh3Ppm, false, false);
+      }
+    } else {
+      consecutiveWaterRecoverCnt = 0;
+    }
+    return;
+  }
+
+  // Cooldown check (minimum 60s after last successful refill completed)
+  if (lastAutoRefillFinishedAt > 0 && (millis() - lastAutoRefillFinishedAt < AUTO_REFILL_COOLDOWN_MS)) {
+    consecutiveLowWaterCount = 0;
     return;
   }
 
@@ -589,7 +693,7 @@ void checkAutoRefill() {
       Serial.println(F("======================================================="));
 
       consecutiveLowWaterCount = 0;
-      refillWaterTrough(100);
+      refillWaterTrough(100, true);
       lastAutoRefillFinishedAt = millis();
     }
   } else {
@@ -654,6 +758,8 @@ void stepMotor(long totalSteps, bool clockwise) {
     accelSteps = totalSteps / 2;
   }
 
+  uint32_t lastKeepAliveMs = millis();
+
   for (long i = 0; i < totalSteps; i++) {
     if (estopActive) break;
 
@@ -671,19 +777,47 @@ void stepMotor(long totalSteps, bool clockwise) {
 
     uint32_t halfPeriodUs = calculateStepDelayUs(currentRpm);
     stepPulse(halfPeriodUs);
+
+    // Keep MODBUS RTU and Dashboard telemetry alive during long manual stepping
+    if ((i & 0x3F) == 0 && (millis() - lastKeepAliveMs >= 250)) {
+      lastKeepAliveMs = millis();
+      emitTelemetryJson((float)shared_weight_g, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, true);
+      processModbusRTU();
+      yield();
+    }
   }
 
   stepperActive = false;
   digitalWrite(ENABLE_PIN, HIGH); // Put DRV8825 to sleep (cuts 30-50kHz chopper PWM noise & eliminates coil heating)
+  emitTelemetryJson((float)shared_weight_g, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, false);
   Serial.println(F("[STEPPER] Motion completed."));
 }
 
-bool dispenseFeedGrams(uint16_t targetGrams) {
+bool dispenseFeedGrams(uint16_t targetGrams, bool isScheduled) {
   if (targetGrams == 0) return false;
+  if (actuationInProgress) {
+    Serial.println(F("[BUSY] Feed dispense rejected: another closed-loop action is running."));
+    return false;
+  }
   if (estopActive) {
     Serial.println(F("[ERROR] Feed dispensing blocked: E-Stop is ACTIVE!"));
     return false;
   }
+
+  if (isScheduled && (feedTimeoutLatched || thermalTimeoutTriggered)) {
+    Serial.println(F("[FEED_LOCKED] Scheduled feeding paused due to active feed fault. Clear hopper and restore on dashboard."));
+    return false;
+  }
+
+  // Manual dispense clears previous feed stall latch
+  if (!isScheduled && (feedTimeoutLatched || thermalTimeoutTriggered)) {
+    feedTimeoutLatched = false;
+    thermalTimeoutTriggered = false;
+    Serial.println(F("[FEED DISPENSE] Manual dispense initiated -> feed fault latch cleared."));
+  }
+
+  ActuationGuard busy;   // Marks the node BUSY for MODBUS until this function returns
+  SensorLock     lock;   // Core 1 owns the load cell for the whole closed-loop dispense
 
   // 1. Measure Initial Baseline Weight in the Trough
   float startWeight = 0.0f;
@@ -720,6 +854,7 @@ bool dispenseFeedGrams(uint16_t targetGrams) {
 
   uint32_t startTime = millis();
   uint32_t lastProgressTime = millis();
+  uint32_t lastTelemetryEmitMs = millis();
   uint32_t feedStallTimeoutMs = 15000; // 15s stall timeout: only trips if no feed weight increase occurs for 15s
   uint32_t maxAbsoluteRunMs   = 180000; // 3 min absolute hardware fail-safe limit
   const float SIGNIFICANT_FEED_DELTA_G = 2.0f; // Significant weight increase threshold (grams)
@@ -730,8 +865,12 @@ bool dispenseFeedGrams(uint16_t targetGrams) {
   float lastLoggedDispensed = -999.0f;
   long totalStepsRun = 0;
   long rampSteps = 200L * (long)stepperMicrostep; // 1 full revolution ease-in
+  bool timedOut = false;
 
-  // Closed-loop step loop: steps smoothly and actively samples load cell
+  // Immediately stream JSON telemetry so Dashboard & RPi show live dispensing state
+  emitTelemetryJson(currentWeight, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, true, 0.0f, targetGrams);
+
+  // Closed-loop step loop: steps smoothly, actively samples load cell, and keeps UI/MODBUS live
   while (!estopActive) {
     // Step in small batches (16 steps = ~3ms at 50 RPM)
     int batchSteps = 16;
@@ -804,19 +943,33 @@ bool dispenseFeedGrams(uint16_t targetGrams) {
       }
     }
 
+    // Stream Real-Time JSON Telemetry every 200ms so Dashboard & RPi stay connected and update live!
+    if (millis() - lastTelemetryEmitMs >= 200) {
+      lastTelemetryEmitMs = millis();
+      emitTelemetryJson(currentWeight, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, true, dispensedSoFar, targetGrams);
+    }
+
+    // Service RS-485 MODBUS RTU requests so master polling stays responsive while dispensing
+    processModbusRTU();
+    yield();
+
     // Safety Timeout Checks:
     // 1. Inactivity / Stall Timeout: Only triggers if NO significant feed weight increase occurs for 15s
     if (millis() - lastProgressTime >= feedStallTimeoutMs) {
-      Serial.println(F("\n[FEED_TIMEOUT] No significant feed weight increase detected for >15s!"));
-      Serial.println(F("               Hopper empty, auger jam, or load cell stall. Stopping auger & closing gate."));
+      timedOut = true;
       thermalTimeoutTriggered = true;
+      feedTimeoutLatched = true;
+      Serial.println(F("\n[FEED_TIMEOUT] No significant feed weight increase detected for >15s!"));
+      Serial.println(F("               Hopper empty, auger jam, or load cell stall. Stopping auger, closing gate & PAUSING AUTO-FEEDING."));
       break;
     }
 
     // 2. Absolute Hardware Fail-Safe (3 minutes)
     if (millis() - startTime >= maxAbsoluteRunMs) {
-      Serial.println(F("\n[FEED_TIMEOUT] Max absolute dispensing duration reached (180s)! Stopping auger & closing gate."));
+      timedOut = true;
       thermalTimeoutTriggered = true;
+      feedTimeoutLatched = true;
+      Serial.println(F("\n[FEED_TIMEOUT] Max absolute dispensing duration reached (180s)! Stopping auger, closing gate & PAUSING AUTO-FEEDING."));
       break;
     }
   }
@@ -834,6 +987,7 @@ bool dispenseFeedGrams(uint16_t targetGrams) {
   float settledW = getCalibratedWeightGrams(3, 400);
   if (settledW >= 0.0f) {
     finalWeight = settledW;
+    smoothedWeightGrams = settledW;
     if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
       shared_weight_g = (uint16_t)finalWeight;
       xSemaphoreGive(telemetryMutex);
@@ -849,13 +1003,21 @@ bool dispenseFeedGrams(uint16_t targetGrams) {
     if (fdaPct < 0.0f) fdaPct = 0.0f;
   }
 
+  if (!timedOut && !estopActive) {
+    feedTimeoutLatched = false;
+    thermalTimeoutTriggered = false;
+  }
+
+  // Stream Final JSON Telemetry with dispensing: false and confirmed settled weight
+  emitTelemetryJson(finalWeight, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, false, finalDelivered, targetGrams);
+
   Serial.println(F("======================================================="));
   Serial.print(F("[DISPENSE SUMMARY] Target Requested   : ")); Serial.print(targetGrams); Serial.println(F(" g"));
   Serial.print(F("                   Actual Delivered   : ")); Serial.print(finalDelivered, 1); Serial.println(F(" g"));
   Serial.print(F("                   Feed Dispense Acc. : ")); Serial.print(fdaPct, 1); Serial.println(F(" %"));
   Serial.println(F("=======================================================\n"));
 
-  return true;
+  return !timedOut;
 }
 
 void emergencyStop() {
@@ -871,6 +1033,8 @@ void emergencyStop() {
   waterValveState = false;
   stepperActive = false;
   waterPulseActive = false;
+  pendingDispenseGrams = 0;   // Drop any queued MODBUS actuation commands
+  pendingRefillPct = 0;
 
   Serial.println(F("\n======================================================="));
   Serial.println(F("  !!! EMERGENCY STOP (E-STOP) ACTIVATED !!!             "));
@@ -881,16 +1045,36 @@ void emergencyStop() {
 void resetSafetyFlags() {
   thermalTimeoutTriggered = false;
   estopActive = false;
-  Serial.println(F("[SAFETY] E-Stop and thermal flags reset. Actuators ready."));
+  waterTimeoutLatched = false;
+  feedTimeoutLatched = false;
+  lastAutoRefillFinishedAt = 0;
+  Serial.println(F("[SAFETY] All safety flags, E-Stop, and fault latches reset. Auto-features restored."));
+  emitTelemetryJson((float)shared_weight_g, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, false);
+}
+
+void restoreWaterFault() {
+  waterTimeoutLatched = false;
+  consecutiveWaterRecoverCnt = 0;
+  lastAutoRefillFinishedAt = 0; // Allow immediate auto-refill if trough is still below threshold
+  Serial.println(F("[FAULT_RESTORED] WATER - Water source refilled confirmed. Auto-refilling restored."));
+  emitTelemetryJson((float)shared_weight_g, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, false);
+}
+
+void restoreFeedFault() {
+  feedTimeoutLatched = false;
+  thermalTimeoutTriggered = false;
+  Serial.println(F("[FAULT_RESTORED] FEED - Feed hopper refilled/cleared confirmed. Auto-feeding restored."));
+  emitTelemetryJson((float)shared_weight_g, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, false);
 }
 
 uint16_t getActuatorStatusFlags() {
   uint16_t flags = 0;
   if (stepperActive)            flags |= ACTUATOR_FLAG_STEPPER_ACTIVE;
-  if (feedGateState)           flags |= ACTUATOR_FLAG_FEED_GATE_ACTIVE;
+  if (feedGateState)            flags |= ACTUATOR_FLAG_FEED_GATE_ACTIVE;
   if (waterValveState)          flags |= ACTUATOR_FLAG_WATER_VALVE_ACTIVE;
-  if (thermalTimeoutTriggered)  flags |= ACTUATOR_FLAG_THERMAL_TIMEOUT;
+  if (thermalTimeoutTriggered || feedTimeoutLatched) flags |= ACTUATOR_FLAG_THERMAL_TIMEOUT;
   if (estopActive)              flags |= ACTUATOR_FLAG_ESTOP_ACTIVE;
+  if (waterTimeoutLatched)      flags |= ACTUATOR_FLAG_WATER_TIMEOUT;
   return flags;
 }
 
@@ -902,7 +1086,9 @@ void updateActuatorTimers() {
     if (now - feedGateTurnedOnAt >= MAX_SOLENOID_ON_MS) {
       setFeedGate(false);
       thermalTimeoutTriggered = true;
+      feedTimeoutLatched = true;
       Serial.println(F("[SAFETY TIMEOUT] Feed Gate Solenoid auto-closed (>20s thermal limit exceeded)."));
+      emitTelemetryJson((float)shared_weight_g, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, false);
     }
   }
 
@@ -921,6 +1107,7 @@ void updateActuatorTimers() {
 // ===================================================================================
 
 float readUltrasonicDistanceCm() {
+  SensorLock lock;
   float samples[3];
   int validCount = 0;
 
@@ -967,7 +1154,7 @@ void updateSensors() {
     lastWeightPoll = now;
 
     if (!scaleInitialized) {
-      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
+      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true, false);
       scaleInitialized = true;
       scale.set_scale(hx711CalFactor);
     }
@@ -1019,7 +1206,10 @@ void updateSensors() {
         }
 
         lastValidWeightGrams = smoothedWeightGrams;
-        shared_weight_g = (uint16_t)lastValidWeightGrams;
+        if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+          shared_weight_g = (uint16_t)lastValidWeightGrams;
+          xSemaphoreGive(telemetryMutex);
+        }
       }
     }
   }
@@ -1071,35 +1261,85 @@ void updateSensors() {
     }
     cachedWaterPct = waterPct;
 
-    // Read MQ-135 Ammonia Gas Sensor
-    int rawAdc = analogRead(MQ135_PIN);
-    float pinVolts = rawAdc * (3.3f / 4095.0f);
-    cachedNh3Ppm = pinVolts * 1.5f * 10.0f;
+    // Safely update shared water level for MODBUS RTU
+    if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+      shared_water_x10 = (uint16_t)(cachedWaterPct * 10.0f);
+      xSemaphoreGive(telemetryMutex);
+    }
 
-    // Safely update shared metrics for MODBUS RTU
-    shared_nh3_x10   = (uint16_t)(cachedNh3Ppm * 10.0f);
-    shared_water_x10 = (uint16_t)(cachedWaterPct * 10.0f);
+    // Read MQ-135 Ammonia Gas Sensor
+    updateGasSensor();
   }
 
   // 3. FAST TELEMETRY STREAM: Snappy Real-Time JSON Stream every 100ms
   if (now - lastTelemetryStream >= 100) {
     lastTelemetryStream = now;
+    emitTelemetryJson(lastValidWeightGrams, cachedWaterPct, cachedDistCm, cachedNh3Ppm, waterValveState, stepperActive);
+  }
+}
 
-    Serial.print(F("{\"telemetry\":{\"weight_g\":"));
-    Serial.print(lastValidWeightGrams, 1);
-    Serial.print(F(",\"water_pct\":"));
-    Serial.print(cachedWaterPct, 1);
-    Serial.print(F(",\"dist_cm\":"));
-    Serial.print(cachedDistCm, 1);
-    Serial.print(F(",\"nh3_ppm\":"));
-    Serial.print(cachedNh3Ppm, 1);
-    Serial.println(F("}}"));
+void updateGasSensor() {
+  int rawAdc = analogRead(MQ135_PIN);
+  float pinVolts = rawAdc * (3.3f / 4095.0f);
+  cachedNh3Ppm = pinVolts * 1.5f * 10.0f;
+
+  if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+    shared_nh3_x10 = (uint16_t)(cachedNh3Ppm * 10.0f);
+    xSemaphoreGive(telemetryMutex);
+  }
+}
+
+// Core 0 FreeRTOS task: periodic sensor acquisition + idle JSON telemetry stream.
+// Runs concurrently with the Core 1 MODBUS slave, so a slow sensor read never delays a reply.
+void sensorTask(void *pvParameters) {
+  Serial.printf("[RTOS] SensorTask (sensor acquisition) running on Core %d\r\n", xPortGetCoreID());
+  uint32_t lastGasOnlyPoll = 0;
+
+  for (;;) {
+    if (xSemaphoreTakeRecursive(sensorMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
+      updateSensors();
+      xSemaphoreGiveRecursive(sensorMutex);
+    } else if (millis() - lastGasOnlyPoll >= 500) {
+      // Core 1 currently owns the load cell / ultrasonic (closed-loop dispense or refill).
+      // The MQ-135 is on its own ADC pin, so ammonia monitoring stays live meanwhile.
+      lastGasOnlyPoll = millis();
+      updateGasSensor();
+    }
+    vTaskDelay(pdMS_TO_TICKS(10));
   }
 }
 
 // ===================================================================================
 // NATIVE ZERO-DEPENDENCY MODBUS RTU SLAVE ENGINE (Runs on Core 1)
 // ===================================================================================
+
+#define MODBUS_NUM_REGS                 9     // Holding registers 0..8 (40001..40009)
+#define MODBUS_EX_ILLEGAL_DATA_ADDRESS  0x02
+#define MODBUS_EX_ILLEGAL_DATA_VALUE    0x03
+#define MODBUS_EX_SLAVE_DEVICE_FAILURE  0x04  // Action refused by a safety state (E-Stop / fault latch)
+#define MODBUS_EX_SLAVE_DEVICE_BUSY     0x06  // A closed-loop dispense/refill is already running
+
+uint16_t calculateCRC(const uint8_t *buffer, uint16_t length);
+
+void rs485Transmit(const uint8_t *buf, uint8_t len) {
+  digitalWrite(DE_RE_PIN, HIGH);
+  delayMicroseconds(50);
+  Serial2.write(buf, len);
+  Serial2.flush();
+  delayMicroseconds(100);
+  digitalWrite(DE_RE_PIN, LOW);
+}
+
+void sendModbusException(uint8_t funcCode, uint8_t exCode) {
+  uint8_t resp[5];
+  resp[0] = SLAVE_ID;
+  resp[1] = funcCode | 0x80;
+  resp[2] = exCode;
+  uint16_t crc = calculateCRC(resp, 3);
+  resp[3] = crc & 0xFF;
+  resp[4] = (crc >> 8) & 0xFF;
+  rs485Transmit(resp, 5);
+}
 
 uint16_t calculateCRC(const uint8_t *buffer, uint16_t length) {
   uint16_t crc = 0xFFFF;
@@ -1152,15 +1392,18 @@ void processModbusRTU() {
   // --- FUNCTION CODE 0x03: READ HOLDING REGISTERS ---
   if (funcCode == 0x03) {
     uint16_t regCount = regValueOrQty;
-    if (regAddress + regCount > 9) return; // Max 9 registers (0..8)
-
-    uint16_t curWeight = 0, curNh3 = 0, curWater = 0;
-    if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
-      curWeight = shared_weight_g;
-      curNh3    = shared_nh3_x10;
-      curWater  = shared_water_x10;
-      xSemaphoreGive(telemetryMutex);
+    if (regCount == 0 || regCount > MODBUS_NUM_REGS || regAddress + regCount > MODBUS_NUM_REGS) {
+      sendModbusException(0x03, MODBUS_EX_ILLEGAL_DATA_ADDRESS);
+      return;
     }
+
+    // Snapshot shared telemetry. 16-bit reads are atomic on the ESP32, so if Core 0 holds the
+    // mutex at this instant we still serve the latest values rather than zeros.
+    bool locked = (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(10)) == pdTRUE);
+    uint16_t curWeight = shared_weight_g;
+    uint16_t curNh3    = shared_nh3_x10;
+    uint16_t curWater  = shared_water_x10;
+    if (locked) xSemaphoreGive(telemetryMutex);
 
     // Register Mapping:
     // Reg 0 (40001): Feed Weight (g)
@@ -1202,49 +1445,66 @@ void processModbusRTU() {
     response[respLen++] = (txCrc >> 8) & 0xFF;
 
     // Transmit Response over RS-485
-    digitalWrite(DE_RE_PIN, HIGH);
-    delayMicroseconds(50);
-    Serial2.write(response, respLen);
-    Serial2.flush();
-    delayMicroseconds(100);
-    digitalWrite(DE_RE_PIN, LOW);
+    rs485Transmit(response, respLen);
   }
   // --- FUNCTION CODE 0x06: WRITE SINGLE HOLDING REGISTER ---
+  // Instant commands execute here. Long closed-loop commands (dispense, refill) are only
+  // validated and QUEUED here; the reply goes out immediately and loop() runs the action.
   else if (funcCode == 0x06) {
     uint16_t writeVal = regValueOrQty;
+    uint8_t  exCode   = 0;
 
-    // Execute Command
-    if (regAddress == 3) {        // Reg 40004: Feed Gate
-      if (!estopActive && !thermalTimeoutTriggered) setFeedGate(writeVal > 0);
-    } else if (regAddress == 4) { // Reg 40005: Water Valve / Refill
-      if (!estopActive) {
-        if (writeVal == 100 || writeVal == 2) {
-          refillWaterTrough(100);
+    switch (regAddress) {
+      case 3: // Reg 40004: Feed Gate (instant)
+        if (actuationBusy())                                         exCode = MODBUS_EX_SLAVE_DEVICE_BUSY;
+        else if (writeVal > 0 && (estopActive || thermalTimeoutTriggered)) exCode = MODBUS_EX_SLAVE_DEVICE_FAILURE;
+        else setFeedGate(writeVal > 0);
+        break;
+
+      case 4: // Reg 40005: Water Valve (instant) / Closed-loop refill (queued: value 100 or 2)
+        if (actuationBusy())                     exCode = MODBUS_EX_SLAVE_DEVICE_BUSY;
+        else if (writeVal > 0 && estopActive)    exCode = MODBUS_EX_SLAVE_DEVICE_FAILURE;
+        else if (writeVal == 100 || writeVal == 2) pendingRefillPct = 100;
+        else setWaterValve(writeVal > 0);
+        break;
+
+      case 5: // Reg 40006: Dispense Grams (queued)
+        if (writeVal == 0)          exCode = MODBUS_EX_ILLEGAL_DATA_VALUE;
+        else if (actuationBusy())   exCode = MODBUS_EX_SLAVE_DEVICE_BUSY;
+        else if (estopActive)       exCode = MODBUS_EX_SLAVE_DEVICE_FAILURE;
+        else pendingDispenseGrams = writeVal;
+        break;
+
+      case 7: // Reg 40008: E-Stop & Fault Restore Command (instant, never refused as busy)
+        if (writeVal == 1)      emergencyStop();
+        else if (writeVal == 2) resetSafetyFlags();
+        else if (writeVal == 3) restoreWaterFault();
+        else if (writeVal == 4) restoreFeedFault();
+        else exCode = MODBUS_EX_ILLEGAL_DATA_VALUE;
+        break;
+
+      case 8: // Reg 40009: Auto-Refill Threshold (%)
+        if (writeVal >= 10 && writeVal <= 90) {
+          autoRefillThresholdPct = (uint8_t)writeVal;
+          Serial.print(F("[MODBUS] Auto-refill threshold set to: "));
+          Serial.print(autoRefillThresholdPct);
+          Serial.println(F(" %"));
         } else {
-          setWaterValve(writeVal > 0);
+          exCode = MODBUS_EX_ILLEGAL_DATA_VALUE;
         }
-      }
-    } else if (regAddress == 5) { // Reg 40006: Dispense Grams
-      if (!estopActive && writeVal > 0) dispenseFeedGrams(writeVal);
-    } else if (regAddress == 7) { // Reg 40008: E-Stop Command
-      if (writeVal == 1) emergencyStop();
-      else if (writeVal == 2) resetSafetyFlags();
-    } else if (regAddress == 8) { // Reg 40009: Auto-Refill Threshold (%)
-      if (writeVal >= 10 && writeVal <= 90) {
-        autoRefillThresholdPct = (uint8_t)writeVal;
-        Serial.print(F("[MODBUS] Auto-refill threshold set to: "));
-        Serial.print(autoRefillThresholdPct);
-        Serial.println(F(" %"));
-      }
+        break;
+
+      default: // Regs 0,1,2,6 are read-only telemetry/status; >8 does not exist
+        exCode = MODBUS_EX_ILLEGAL_DATA_ADDRESS;
+        break;
     }
 
-    // Echo back standard MODBUS FC 0x06 response (exact match to valid request)
-    digitalWrite(DE_RE_PIN, HIGH);
-    delayMicroseconds(50);
-    Serial2.write(frame, 8);
-    Serial2.flush();
-    delayMicroseconds(100);
-    digitalWrite(DE_RE_PIN, LOW);
+    if (exCode != 0) {
+      sendModbusException(0x06, exCode);
+    } else {
+      // Standard FC 0x06 acknowledgement: echo of the valid request
+      rs485Transmit(frame, 8);
+    }
   }
 }
 
@@ -1261,7 +1521,7 @@ void printHelpMenu() {
   Serial.println(F("  W 1             : Open Water Solenoid Valve"));
   Serial.println(F("  W 0             : Close Water Solenoid Valve"));
   Serial.println(F("  REFILL          : Closed-Loop Refill to 100% (Closes when full)"));
-  Serial.println(F("  THRESH <10-90>  : Set Auto-Refill Trigger % (e.g. 'THRESH 45')"));
+  Serial.println(F("  THRESH <10-90>  : Set Auto-Refill Trigger % (e.g. 'THRESH 40')"));
   Serial.println(F("  AUTO ON / OFF   : Enable or Disable Automated Water Refilling"));
   Serial.println(F("  WATER_CAL <e> <f>: Set water air-gap calibration (e.g. 'WATER_CAL 66.0 44.2')"));
   Serial.println(F("  P <ms>          : Pulse Water Valve (e.g. 'P 2500')"));
@@ -1279,7 +1539,9 @@ void printHelpMenu() {
   Serial.println(F("  MSTEP <1-32>    : Set microstepping (1, 2, 4, 8, 16, 32)"));
   Serial.println(F("  RPM <speed>     : Set cruise speed RPM (e.g. 'RPM 60')"));
   Serial.println(F("  ESTOP           : Emergency Stop (Lockout all actuators)"));
-  Serial.println(F("  RESET           : Reset E-Stop & safety flags"));
+  Serial.println(F("  RESET           : Reset E-Stop & all safety/fault latches"));
+  Serial.println(F("  RESTORE_WATER   : Clear Water Stall Lockout & restore auto-refill"));
+  Serial.println(F("  RESTORE_FEED    : Clear Feed Stall Lockout & restore auto-feeding"));
   Serial.println(F("  STATUS          : Display current hardware states"));
   Serial.println(F("  ? or HELP       : Show this menu"));
   Serial.println(F("=======================================================\n"));
@@ -1324,8 +1586,10 @@ void printStatus() {
   Serial.print(autoRefillEnabled ? F("ENABLED (Threshold: ") : F("DISABLED (Threshold: "));
   Serial.print(autoRefillThresholdPct);
   Serial.println(F("%)"));
-  Serial.print(F("  Thermal Timeout     : "));
-  Serial.println(thermalTimeoutTriggered ? F("FLAGGED (20s limit hit)") : F("OK"));
+  Serial.print(F("  Water Fault Lockout : "));
+  Serial.println(waterTimeoutLatched ? F("PAUSED (Send RESTORE_WATER)") : F("OK (Auto-Refill Active)"));
+  Serial.print(F("  Feed Fault Lockout  : "));
+  Serial.println((feedTimeoutLatched || thermalTimeoutTriggered) ? F("PAUSED (Send RESTORE_FEED)") : F("OK (Auto-Feeding Active)"));
   Serial.print(F("  Emergency Stop      : "));
   Serial.println(estopActive ? F("ACTIVE (Locked)") : F("INACTIVE (Ready)"));
   
@@ -1339,6 +1603,7 @@ void printStatus() {
 }
 
 void processSerialCommand(String cmd) {
+  SensorLock lock;   // Diagnostic commands touch the HX711/ultrasonic directly: pause Core 0 sampling
   cmd.trim();
   String upper = cmd;
   upper.toUpperCase();
@@ -1393,12 +1658,19 @@ void processSerialCommand(String cmd) {
   } else if (upper.startsWith("P ")) {
     long ms = cmd.substring(2).toInt();
     if (ms > 0 && ms <= 60000) triggerWaterPulse((uint32_t)ms);
+  } else if (upper.startsWith("DS ")) {
+    long grams = cmd.substring(3).toInt();
+    if (grams > 0) dispenseFeedGrams((uint16_t)grams, true);
   } else if (upper.startsWith("D ")) {
     long grams = cmd.substring(2).toInt();
-    if (grams > 0) dispenseFeedGrams((uint16_t)grams);
+    if (grams > 0) dispenseFeedGrams((uint16_t)grams, false);
+  } else if (upper == "RESTORE_WATER" || upper == "RESET_WATER") {
+    restoreWaterFault();
+  } else if (upper == "RESTORE_FEED" || upper == "RESET_FEED") {
+    restoreFeedFault();
   } else if (upper == "RAW" || upper == "HX711") {
     if (!scaleInitialized) {
-      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
+      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true, false);
       scaleInitialized = true;
     }
     Serial.println(F("\n--- HX711 DIAGNOSTIC & RAW ADC PROBE ---"));
@@ -1424,7 +1696,7 @@ void processSerialCommand(String cmd) {
     Serial.println(F("-----------------------------------------\n"));
   } else if (upper == "TARE" || upper == "ZERO" || upper == "T") {
     if (!scaleInitialized) {
-      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
+      scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true, false);
       scaleInitialized = true;
     }
     Serial.println(F("[HX711] Taring scale... (ensure tray is empty and still)"));
@@ -1487,7 +1759,7 @@ void processSerialCommand(String cmd) {
       float knownG = cmd.substring(secondSpace + 1).toFloat();
       if (pntIdx >= 1 && pntIdx < NUM_CAL_POINTS && knownG > 0.0f) {
         if (!scaleInitialized) {
-          scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
+          scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true, false);
           scaleInitialized = true;
         }
         Serial.print(F("[CALIBRATION] Sampling point ")); Serial.print(pntIdx);
@@ -1534,7 +1806,7 @@ void processSerialCommand(String cmd) {
       Serial.println(F("[ERROR] Usage: CAL <known_weight_in_grams> (e.g. 'CAL 500', 'CAL 1000', 'CAL 1500')"));
     } else {
       if (!scaleInitialized) {
-        scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
+        scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true, false);
         scaleInitialized = true;
       }
       Serial.print(F("[CALIBRATION] Sampling 10 readings for "));
@@ -1632,7 +1904,12 @@ void processSerialCommand(String cmd) {
 
 void setup() {
   Serial.begin(115200);
+  Serial.setTimeout(50); // readString() returns 50ms after the last byte (default 1000ms would stall MODBUS)
   delay(300);
+
+  // Create FreeRTOS mutexes before anything can use the sensors or shared registers
+  telemetryMutex = xSemaphoreCreateMutex();
+  sensorMutex    = xSemaphoreCreateRecursiveMutex();
 
   Serial.println(F("\n======================================================="));
   Serial.println(F("       CPE3207L FEEDER NODE - ONLINE                   "));
@@ -1667,7 +1944,7 @@ void setup() {
   delayMicroseconds(10);
 
   // Always initialize HX711 library pin mapping immediately
-  scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true);
+  scale.begin(HX711_DT_PIN, HX711_SCK_PIN, true, false);
   scaleInitialized = true;
   scale.set_scale(hx711CalFactor);
 
@@ -1690,13 +1967,10 @@ void setup() {
     Serial.println(F("[HX711] Notice: Load cell settling (will auto-tare on first reading)."));
   }
 
-  // 3. Initialize RS-485 MAX485 Direction Pin
+  // 3. Initialize RS-485 MAX485 UART2 & Direction Pin
+  Serial2.begin(MODBUS_BAUD_RATE, SERIAL_8N1, RX2_PIN, TX2_PIN);
   pinMode(DE_RE_PIN, OUTPUT);
   digitalWrite(DE_RE_PIN, LOW); // Default to Receive mode
-
-  // 4. Create Mutexes for Thread Safety
-  telemetryMutex = xSemaphoreCreateMutex();
-  sensorMutex    = xSemaphoreCreateMutex();
 
   printHelpMenu();
   Serial.println(F("[SYSTEM] Feeder Node Initialized. Actuators Ready."));
@@ -1705,18 +1979,32 @@ void setup() {
   Serial.println(F("[SYSTEM] Running Stepper Motor Startup Self-Test (1 turn)..."));
   stepMotor(6400, true);
   Serial.println(F("[SYSTEM] Stepper Motor Startup Test Completed.\n"));
+
+  // 6. Launch the Core 0 Sensor Acquisition Task (FreeRTOS dual-core split)
+  xTaskCreatePinnedToCore(sensorTask, "SensorTask", 6144, NULL, 1, &sensorTaskHandle, 0);
+  Serial.printf("[RTOS] MODBUS RTU slave + actuation loop running on Core %d\r\n", xPortGetCoreID());
 }
 
 // ===================================================================================
-// MAIN LOOP (Actuation, Sensors & Communication)
+// MAIN LOOP — Core 1 (MODBUS RTU Slave, Actuation & USB Commands)
+// Sensor acquisition runs concurrently on Core 0 in sensorTask().
 // ===================================================================================
 
 void loop() {
-  // 1. Periodic Sensor Acquisition (non-blocking, every 500ms)
-  updateSensors();
-
-  // 2. Process Native RS-485 MODBUS RTU Slave Engine
+  // 1. Process Native RS-485 MODBUS RTU Slave Engine (replies immediately; long actions are queued)
   processModbusRTU();
+
+  // 2. Execute queued MODBUS actuation commands. These closed-loop routines keep servicing
+  //    MODBUS while they run, and any new dispense/refill request is answered BUSY.
+  if (pendingDispenseGrams > 0) {
+    uint16_t grams = pendingDispenseGrams;
+    pendingDispenseGrams = 0;
+    dispenseFeedGrams(grams);
+  } else if (pendingRefillPct > 0) {
+    uint8_t pct = pendingRefillPct;
+    pendingRefillPct = 0;
+    refillWaterTrough(pct);
+  }
 
   // 3. Non-blocking Actuator Safety Timers
   updateActuatorTimers();
@@ -1724,12 +2012,21 @@ void loop() {
   // 4. Automated Water Refill Monitoring (Threshold Check)
   checkAutoRefill();
 
-  // 5. Check Hardware Manual Override Button (GPIO 15)
-  if (digitalRead(OVERRIDE_BTN_PIN) == HIGH) {
-    Serial.println(F("[BUTTON] Hardware Override Button Pressed -> Pulsing 100g Feed!"));
-    dispenseFeedGrams(100);
-    delay(500); // Debounce
+  // 5. Check Hardware Manual Override Button (GPIO 15): one 100g dispense per press,
+  //    edge-triggered with a 500ms lockout instead of a blocking delay()
+  static bool     lastBtnState = false;
+  static uint32_t lastBtnPressMs = 0;
+  bool btnState = (digitalRead(OVERRIDE_BTN_PIN) == HIGH);
+  if (btnState && !lastBtnState && (millis() - lastBtnPressMs >= 500)) {
+    lastBtnPressMs = millis();
+    if (actuationBusy()) {
+      Serial.println(F("[BUTTON] Override ignored: a dispense/refill is already in progress."));
+    } else {
+      Serial.println(F("[BUTTON] Hardware Override Button Pressed -> Pulsing 100g Feed!"));
+      pendingDispenseGrams = 100;
+    }
   }
+  lastBtnState = btnState;
 
   // 6. Handle Incoming Serial Diagnostic Commands from USB
   if (Serial.available() > 0) {

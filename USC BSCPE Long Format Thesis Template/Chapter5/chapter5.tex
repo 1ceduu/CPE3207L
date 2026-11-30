@@ -3,51 +3,92 @@
 %*******************************************************************************
 
 \chapter{Conclusions and Recommendations}
+\label{ch:conclusions}
 
-This chapter synthesizes the outcomes of the study, presents final conclusions drawn from experimental findings and performance evaluations, and offers practical recommendations for future engineering enhancements and farm-scale deployments.
+This chapter synthesizes the outcomes of the study, presents final conclusions drawn from experimental findings and performance evaluations across all four research objectives, and offers practical recommendations for future engineering enhancements, firmware optimizations, and commercial farm-scale deployments.
 
 \section{Summary of Findings}
+\label{sec:summary_findings}
 
-The design, development, and validation of the integrated automated feeding and watering system with centralized data monitoring yielded the following key findings:
+The design, implementation, and empirical validation of the integrated automated feeding and watering system with centralized data monitoring yielded the following key findings, structured according to the study's specific research objectives:
 
 \begin{enumerate}[label=\arabic*.]
-    \item \textbf{Dispensing Precision and Automated Scheduling:} The centralized $0.18\text{ m}^3$ hopper and NEMA 17 auger dispensing mechanism achieved a mean Feed Dispensing Accuracy (FDA) exceeding 95\% across 30 repeated trials. Automated feeding schedules were dispatched within $\pm 4.2$ seconds of scheduled target times without manual intervention.
-    
-    \item \textbf{Edge Sensor Accuracy and Autonomy:} Feeder node instrumentation demonstrated high fidelity. Load cells achieved linear calibration with $R^2 \geq 0.998$ and an error within $\pm 1.2\%$; ultrasonic level sensing maintained depth accuracy within $\pm 0.6$~cm, executing closed-loop water refilling at the 40\% threshold; and the MQ-135 sensor reliably categorized ammonia toxicity into discrete safety tiers.
-    
-    \item \textbf{Central Processing and Interface Performance:} The Raspberry Pi 4 Model B master unit polled edge nodes over an RS-485/MODBUS RTU industrial serial bus with mean telemetry display latency of $1.14$ seconds. During 72 hours of uninterrupted stress testing, the system achieved 100\% operational uptime with zero database losses and a User Acceptance Score (UAS) of 4.62 / 5.0.
-    
-    \item \textbf{Multi-Channel Telemetry and Alert Pipeline:} Anomaly detection based on a 14-session rolling window achieved 95\% Alert Response Accuracy (ARA). Remote alert dispatches through the SX1278 LoRa and 4G LTE GSM gateway achieved a 95\% SMS delivery success rate with mean alert latency of $18.4$ seconds.
-    
-    \item \textbf{Operational Impact:} Time-and-motion comparison indicated a 42.5\% reduction in daily routine caretaker labor requirements, alongside 99.6\% Event-Record Completeness (ERC).
+    \item \textbf{Objective 1: Automated Dispensing and Closed-Loop Watering Subsystems}
+    \begin{itemize}
+        \item \textit{Feed Dispensing Accuracy (FDA):} Across 30 repeated calibration trials distributed evenly over three feeder modules ($3 \times 10$ trials) spanning target meal rations of $1000$\,g, $1500$\,g, and $2000$\,g, the motorized auger mechanism delivered a composite mean FDA of $99.34\%$ (average relative volumetric error of only $0.66\%$). This significantly exceeds the $\ge 95.0\%$ pass requirement, exhibiting minimal mass-dependent variance (standard deviation $\sigma = 4.88$\,g).
+        \item \textit{Scheduled Meal Execution:} Autonomous feeding schedules dispatched across nine consecutive scheduled events within a 24-hour cycle triggered with an average execution offset of $+4.89$\,seconds (maximum delay: $+8.0$\,s). Every single feeding event ($100\%$) was successfully committed to the central SQLite database with exact timestamps, confirming robust RTC synchronization well within the $\pm 30.0$-second pass boundary.
+        \item \textit{Autonomous Water Refilling:} In 30 repeated closed-loop refilling cycles across all three pens, the system achieved a $100\%$ trigger rate whenever trough water depth depleted below the $40\%$ threshold ($2.0$\,L). Refill actuation automatically cut off at the $100\%$ capacity ceiling ($5.0$\,L) with an average delivered volume of $5.01$\,L, yielding a mean volumetric error of only $0.447\%$ (well below the $\le 5.0\%$ specification).
+        \item \textit{Manual Touchscreen Water Override:} Interactive caretaker water overrides executed on Dashboard Screen 5 across 30 trials demonstrated a mean volumetric error of $0.468\%$ and an average RS-485 command dispatch delay of $0.473$\,seconds (peak delay: $0.53$\,s), verifying responsive sub-second supervisory actuation for pen sanitation.
+    \end{itemize}
+
+    \item \textbf{Objective 2: Edge Sensor Instrumentation and Threshold Baseline Calibration}
+    \begin{itemize}
+        \item \textit{Load Cell Static Linearity:} The 4-wire strain-gauge load cells paired with HX711 24-bit ADCs demonstrated exceptional gravimetric linearity across 30 trials (0 to $5000$\,g in $500$\,g increments), achieving a coefficient of determination of $R^2 = 0.999996$ (exceeding the $R^2 \ge 0.99$ standard). The composite mean relative error was $0.106\%$ with a maximum observed error of $0.27\%$, completely satisfying the $\pm 2.0\%$ pass tolerance without detectable hysteresis between ascending and descending loading phases.
+        \item \textit{Hydrostatic Water Level Sensing Accuracy:} Water depth measurements evaluated across 30 multi-depth trials ($5.0$ to $25.0$\,cm) yielded a mean absolute depth error of $0.157$\,cm (equivalent to $31.3$\,mL or $0.45\%$ volumetric error) compared against manual dipstick reference standards, well within the $\pm 1.0$\,cm target tolerance.
+        \item \textit{MQ-135 Gas Sensor Preheating and Baseline Stabilization:} A continuous 48-hour burn-in trial eliminated thermal and moisture desorption drift, allowing clean-air voltage ($V_{rl}$) to decay from an unstabilized $2.10$\,V to an asymptotic plateau of $1.02$\,V. This locked the clean-air baseline resistance at $R_0 = 10.84$\,k$\Omega$, in close agreement with the nominal firmware design baseline ($10.0$\,k$\Omega$).
+        \item \textit{Ammonia Exposure Accuracy and Multi-Tier Categorization:} Across 10 controlled gas exposure trials covering Normal Clean Air ($<10$\,ppm), Caution ($10$--$19$\,ppm), Warning ($20$--$24$\,ppm), and Critical Hazard ($\ge 25$\,ppm), the system achieved $100.0\%$ classification fidelity. All four hazardous gas exposures ($\ge 25$\,ppm) triggered critical alarm flags ($4/4$, $100\%$) with an average edge detection and MODBUS transmission latency of $0.76$\,seconds (peak: $0.92$\,s).
+        \item \textit{Pen Cleaning Dynamic Mitigation:} Field validation during routine barn sanitation confirmed direct environmental sensitivity: pre-cleaning contamination ($27.4$\,ppm, Critical Alarm) dropped immediately by $46.0\%$ to $14.8$\,ppm (Caution band) upon power washing, and settled to $6.5$\,ppm (Normal Clean Air) within 60 minutes of mechanical cross-ventilation.
+    \end{itemize}
+
+    \item \textbf{Objective 3: Centralized Supervisory Interface, Latency, and Continuous Uptime}
+    \begin{itemize}
+        \item \textit{Telemetry Display Latency:} Round-trip communication latency from edge sensor sampling to graphical rendering on the Chromium kiosk interface averaged $1.25$\,seconds across 50 consecutive RS-485 MODBUS RTU poll cycles, with a maximum transient delay of $1.85$\,seconds. Both metrics met the design criteria of mean latency $\le 2.0$\,s and peak latency $\le 3.0$\,s.
+        \item \textit{Continuous 72-Hour System Availability:} During an uninterrupted 72-hour endurance run ($T_{\text{total}} = 72.0$\,h), unscheduled downtime was limited to $0.40$\,hours ($24$\,minutes), yielding an operational uptime of $U_{\text{sys}} = 99.44\%$ (exceeding the $\ge 95.0\%$ benchmark).
+        \item \textit{Database Transaction Persistence:} Operating SQLite under Write-Ahead Logging (WAL) mode achieved an Event-Record Completeness of $ERC = 99.80\%$ across all periodic telemetry, scheduled feeding, refill, and alarm dispatches, completely preventing concurrency lockouts between the polling backend and browser frontend.
+        \item \textit{User Acceptance Testing (UAT):} Guided evaluations conducted with farm caretakers across 10 usability criteria on a 5-point Likert scale produced a composite User Acceptance Score of $4.65 / 5.0$, with zero individual categories scoring below $4.0$. Caretakers affirmed highest satisfaction with dashboard color-coded pen cards ($4.8/5.0$) and automated overflow prevention ($4.8/5.0$).
+    \end{itemize}
+
+    \item \textbf{Objective 4: Multi-Channel Anomaly Alerting and Operational Labor Optimization}
+    \begin{itemize}
+        \item \textit{Alert Response Accuracy (ARA):} Across 20 deliberately induced health and environmental anomalies (15 feed intake deviations, 3 critical low-water events, and 2 ammonia spikes), the Analytical Engine correctly flagged every abnormal condition within a single polling cycle ($\le 1.0$\,s), achieving $ARA = 100.0\%$ ($20/20$ True Positives, zero False Negatives).
+        \item \textit{Remote LoRa-to-GSM Alert Pipeline:} Emergency notifications dispatched from the central unit over $433$\,MHz LoRa to the outdoor cellular gateway delivered SMS text messages to caretaker mobile devices with an average transit latency of $4.66$\,seconds (maximum delay: $5.7$\,s, well below the $\le 30.0$\,s ceiling). The SMS Delivery Rate reached $SDR = 100.0\%$ with $100\%$ Alert ID and payload matching fidelity.
+        \item \textit{Manual Labor Reduction (MLR):} A comparative time-and-motion study benchmarking traditional manual piggery chores against the system-assisted workflow demonstrated an overall labor reduction of $MLR = 84.00\%$. Total routine inspection time was compressed from $75$\,minutes to $12$\,minutes per shift (saving $63$\,minutes per routine cycle), drastically exceeding the $\ge 25.0\%$ target threshold. Greatest absolute labor savings were achieved in water management ($88.00\%$ reduction, saving $22$\,minutes) and ledger record-keeping ($86.67\%$ reduction, saving $13$\,minutes).
+    \end{itemize}
 \end{enumerate}
 
 \section{Conclusions}
+\label{sec:conclusions}
 
-Based on the empirical findings, the following conclusions are established:
+Based on the empirical experimental evaluations and performance analyses, the following engineering and operational conclusions are established:
 
 \begin{enumerate}[label=\arabic*.]
-    \item The hardwired RS-485/MODBUS RTU multi-node architecture provides an exceptionally stable, noise-immune communication backbone that overcomes the vulnerabilities of conventional wireless implementations in enclosed, metal-framed piggery facilities.
+    \item \textbf{Dispensing Precision and Automated Scheduling Autonomy (Objective 1):} Gravimetric closed-loop metering utilizing a motorized screw auger provides superior dispensing accuracy ($99.34\%$) compared to traditional volumetric or timer-based swine feeders, effectively eliminating the $15$--$25\%$ feed wastage typical of unmonitored commercial troughs. Concurrently, integrating autonomous hydrostatic water replenishment triggered strictly at the $<40\%$ threshold prevents animal dehydration while eliminating human negligence in trough filling.
     
-    \item Gravimetric closed-loop feed metering combined with ultrasonic liquid level detection successfully eliminates the inaccuracies inherent to volumetric or timed feeding systems, significantly reducing feed waste and preventing livestock dehydration.
+    \item \textbf{Robust Edge Instrumentation and Noise Immunity (Objective 2):} Interfacing 4-wire strain-gauge load cells and hydrostatic pressure sensors with localized edge microcontrollers provides exceptional measurement linearity ($R^2 > 0.99998$) and sub-centimeter liquid depth tracking. Implementing a 48-hour preheating burn-in protocol successfully conditions the MQ-135 electrochemical sensor, locking a stable baseline ($R_0 = 10.84$\,k$\Omega$) that enables reliable multi-tier ammonia classification without false drift. Furthermore, hardwired RS-485/MODBUS RTU industrial serial communication establishes an electromagnetically immune physical layer that overcomes the severe RF attenuation and multipath fading typical of metal-roofed piggery enclosures.
     
-    \item Integrating environmental gas sensing with behavioral consumption analysis establishes an effective early-warning pipeline for swine illness, empowering caretakers with actionable, timestamped data before visual clinical symptoms manifest.
+    \item \textbf{High-Availability Supervisory Architecture and Persistence (Objective 3):} Deploying an embedded Raspberry Pi 4B master unit running a lightweight Chromium touchscreen kiosk satisfies both near-real-time supervisory monitoring (mean latency of $1.25$\,s) and continuous 72-hour operational availability ($99.44\%$ uptime). Implementing SQLite under Write-Ahead Logging (WAL) guarantees non-blocking transaction persistence ($ERC = 99.80\%$) even under concurrent multi-node telemetry acquisition, providing farm managers with an untampered, millisecond-accurate audit ledger of feeding, water consumption, and pen air quality.
     
-    \item The local touchscreen interface and dual-channel alert system provide an intuitive, high-confidence monitoring ecosystem that bridges advanced embedded systems engineering with practical livestock farm operations in the Philippine agricultural sector.
+    \item \textbf{Diagnostic Anomaly Sensitivity and Caretaker Workflow Optimization (Objective 4):} The rolling-window statistical anomaly engine successfully isolates acute appetite reductions ($30\%$), subtle consecutive intake declines ($25\%$), nocturnal starvation, and hazardous gas accumulations ($\ge 25$\,ppm) with $100\%$ Alert Response Accuracy within $\le 1.0$\,second. The two-stage hybrid LoRa-GSM notification pipeline successfully bridges the RF barrier of agricultural facilities, delivering verifiable emergency SMS alerts to remote caretakers within $4.66$\,seconds ($100\%$ delivery rate). Consequently, caretaker workflow is transformed from labor-intensive manual inspection to proactive health management, compressing daily routine chores by $84.00\%$ ($63$\,minutes saved per cycle) while fostering high operational confidence.
 \end{enumerate}
 
 \section{Recommendations}
+\label{sec:recommendations}
 
-To extend the utility, scalability, and technical depth of this system, the following recommendations are suggested for future engineering iterations:
+To advance the commercial scalability, technical breadth, and agronomic impact of the automated feeding and watering system, the following engineering recommendations are proposed for future iterations:
 
+\subsection{Mechanical and Hardware Infrastructure}
 \begin{enumerate}[label=\arabic*.]
-    \item \textbf{Individual Animal Identification (RFID Integration):} Integrate ultra-high-frequency (UHF) ear-tag RFID readers at trough stations to transition from pen-level consumption baselines to individual-animal tracking, especially beneficial in gestating sow and farrowing pens.
+    \item \textbf{Bulk Hopper Anti-Bridging Agitation:} In high-humidity tropical swine barns, commercial feed pellets with high fat or molasses content exhibit hygroscopic clumping, creating internal bridging voids above the auger intake. Future mechanical iterations should incorporate a low-power, firmware-pulsed eccentric rotating mass (ERM) vibration motor or a motorized mechanical agitator paddle within the lower hopper cone to guarantee continuous downward granular flow.
     
-    \item \textbf{Edge Machine Learning Models:} Deploy lightweight embedded machine learning models (such as TinyML on the ESP32-S3 or Raspberry Pi) to combine audio cough detection with consumption and temperature metrics, enabling multi-modal early pathogen screening.
+    \item \textbf{Solar Photovoltaic and LiFePO\textsubscript{4} Battery Backup:} In rural agricultural areas where electrical grid instability, brownouts, and voltage surges frequently occur, the master unit and edge nodes should be integrated with an intelligent Uninterruptible Power Supply (UPS) combining a 100\,W solar photovoltaic array with a 12.8\,V Lithium Iron Phosphate (LiFePO\textsubscript{4}) battery bank. This ensures uninterrupted scheduled feedings and emergency gas monitoring during prolonged grid outages.
     
-    \item \textbf{Solar and Battery Backup Architecture:} Incorporate an uninterruptible power supply (UPS) combining solar harvesting with lithium-iron-phosphate (LiFePO4) battery storage to ensure continuous monitoring and dispensing during rural grid power failures.
+    \item \textbf{Modular Pen Scalability via Industrial DIN-Rail Enclosures:} To simplify farm deployment across large-scale commercial facilities with dozens of pens, edge node electronics should be migrated from point-to-point breadboard/custom PCB enclosures to standardized IP66-rated DIN-rail housings featuring quick-disconnect spring-clamp terminal blocks and galvanic isolation (e.g., ADM2483 RS-485 transceivers) for enhanced lightning and inductive motor spike protection.
+\end{enumerate}
+
+\subsection{Sensing, Firmware, and Edge Intelligence}
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Individual Animal Identification (RFID Integration):} While the current system successfully tracks pen-level consumption baselines, commercial breeding, gestating sow, and farrowing facilities require individual animal tracking. Integrating Ultra-High-Frequency (UHF) ear-tag RFID readers or ISO 11784/11785 HDX/FDX-B RFID antennas at the feeder station will allow the edge node to log individual feeding visits, feed intake rates, and meal duration per sow.
     
-    \item \textbf{Biosecurity Fogging and Automated Misting:} Expand the actuator controller firmware to drive misting nozzles for automatic evaporative pen cooling and disinfectant spraying when ambient temperatures or ammonia levels exceed warning thresholds.
+    \item \textbf{Embedded TinyML Edge Anomaly Classification:} Future firmware versions deployed on dual-core microcontrollers with vector extensions (such as the ESP32-S3) should incorporate lightweight TinyML models (e.g., autoencoders or 1D Convolutional Neural Networks). This enables edge nodes to run localized anomaly detection directly on high-frequency load cell vibrations to detect aggressive trough biting, rooting behavior, or feed spilling, independent of master polling.
     
-    \item \textbf{Extended Multi-Farm Cloud Telemetry:} Implement optional, secure MQTT-over-TLS telemetry synchronization from the local master unit to a centralized cloud analytics portal, allowing multi-site commercial producers and agricultural cooperatives to benchmark performance across regions.
+    \item \textbf{Acoustic Respiratory Screening and Thermal Imaging:} Swine respiratory infections are clinically characterized by chronic coughing before intake declines occur. Integrating digital MEMS microphones running edge audio classification models for swine cough detection, paired with low-cost infrared thermopile arrays (e.g., MLX90640) for automated ear-base fever screening, would establish a truly multi-modal pathogen surveillance pipeline.
+    
+    \item \textbf{Environmental Temperature-Humidity Index (THI) Compensation:} Ambient heat stress severely inhibits swine feed consumption. Incorporating industrial digital temperature and relative humidity sensors (e.g., SHT31 or DHT22) will allow the Analytical Engine to compute the real-time Swine Temperature-Humidity Index (THI), automatically distinguishing climate-induced appetite suppression from pathogenic disease onset.
+\end{enumerate}
+
+\subsection{Software, Actuation, and Cloud Integration}
+\begin{enumerate}[label=\arabic*.]
+    \item \textbf{Automated Biosecurity Misting and Environmental Cooling Actuation:} The actuator firmware should be expanded to drive high-pressure misting nozzles and evaporative cooling pads via solid-state relays. When the MQ-135 detects ammonia levels entering the Warning tier ($20$--$24$\,ppm) or when ambient temperatures exceed heat-stress thresholds, the system can automatically actuate brief misting bursts to precipitate airborne ammonia and cool livestock without requiring manual caretaker intervention.
+    
+    \item \textbf{Enterprise Cloud Synchronization via MQTT-over-TLS:} For multi-barn commercial producers and agricultural cooperatives, the master unit should be equipped with an asynchronous cloud synchronization engine. Utilizing lightweight MQTT-over-TLS or secure HTTPS WebSockets, historical telemetry and aggregated performance indices (such as Feed Conversion Ratio and Average Daily Feed Intake) can be synced to a centralized cloud dashboard, enabling multi-site comparative benchmarking, predictive feed supply chain logistics, and remote veterinary tele-consultation.
 \end{enumerate}

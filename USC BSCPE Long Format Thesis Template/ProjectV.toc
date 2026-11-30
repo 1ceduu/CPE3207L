@@ -1,6 +1,6 @@
 \thispagestyle {empty}
-\contentsline {chapter}{List of Figures}{xi}{chapter*.5}%
-\contentsline {chapter}{List of Tables}{xiii}{chapter*.6}%
+\contentsline {chapter}{List of Figures}{xiii}{chapter*.5}%
+\contentsline {chapter}{List of Tables}{xvii}{chapter*.6}%
 \contentsline {chapter}{\numberline {1}Introduction}{1}{chapter.1}%
 \contentsline {section}{\numberline {1.1}Project Context and Background}{1}{section.1.1}%
 \contentsline {section}{\numberline {1.2}Statement of the Problem}{2}{section.1.2}%
@@ -27,31 +27,49 @@
 \contentsline {section}{\numberline {3.7}Wired Communication: RS-485 / MODBUS RTU}{29}{section.3.7}%
 \contentsline {section}{\numberline {3.8}Application Layer and Data Persistence}{30}{section.3.8}%
 \contentsline {section}{\numberline {3.9}Dashboard User Interface Design}{33}{section.3.9}%
-\contentsline {section}{\numberline {3.10}Consumption Baseline and Anomaly Detection}{38}{section.3.10}%
-\contentsline {section}{\numberline {3.11}Evaluation Metrics and Verification Protocol}{41}{section.3.11}%
-\contentsline {section}{\numberline {3.12}Testing and Checking}{44}{section.3.12}%
-\contentsline {section}{\numberline {3.13}Deployment Plan}{53}{section.3.13}%
+\contentsline {section}{\numberline {3.10}Consumption Baseline and Anomaly Detection}{37}{section.3.10}%
+\contentsline {section}{\numberline {3.11}Evaluation Metrics and Verification Protocol}{40}{section.3.11}%
+\contentsline {section}{\numberline {3.12}Testing and Checking}{43}{section.3.12}%
+\contentsline {section}{\numberline {3.13}Deployment Plan}{52}{section.3.13}%
 \contentsline {chapter}{\numberline {4}Results and Discussion}{55}{chapter.4}%
 \contentsline {section}{\numberline {4.1}Master Verification and Testing Matrix}{55}{section.4.1}%
 \contentsline {section}{\numberline {4.2}Objective 1: Automated Dispensing and Central Storage Performance}{55}{section.4.2}%
 \contentsline {subsection}{\numberline {4.2.1}Feed Dispensing Accuracy (FDA) Across 30 Trials}{56}{subsection.4.2.1}%
-\contentsline {subsection}{\numberline {4.2.2}Scheduled Feeding Execution Verification}{56}{subsection.4.2.2}%
-\contentsline {section}{\numberline {4.3}Objective 2: Feeder Node Multi-Sensor Calibration and Accuracy}{58}{section.4.3}%
-\contentsline {subsection}{\numberline {4.3.1}Load Cell Calibration and Linearity Evaluation}{58}{subsection.4.3.1}%
-\contentsline {subsection}{\numberline {4.3.2}Ultrasonic Water Level Accuracy and Refill Automation}{58}{subsection.4.3.2}%
-\contentsline {subsection}{\numberline {4.3.3}Air Quality Sensor Calibration and Exposure Response}{59}{subsection.4.3.3}%
-\contentsline {section}{\numberline {4.4}Objective 3: Central UI, Data Persistence, and System Availability}{60}{section.4.4}%
-\contentsline {subsection}{\numberline {4.4.1}Display Latency and 72-Hour System Uptime}{60}{subsection.4.4.1}%
-\contentsline {subsection}{\numberline {4.4.2}User Acceptance Testing (UAT) Survey Framework}{60}{subsection.4.4.2}%
-\contentsline {section}{\numberline {4.5}Objective 4: Multi-Channel Alert and Remote Notification Pipeline}{60}{section.4.5}%
-\contentsline {subsection}{\numberline {4.5.1}Alert Response Accuracy (ARA) Under 20 Induced Events}{61}{subsection.4.5.1}%
-\contentsline {subsection}{\numberline {4.5.2}Remote LoRa-to-GSM SMS Delivery Rate and Latency}{62}{subsection.4.5.2}%
-\contentsline {section}{\numberline {4.6}Operational Impact: Labor Reduction and Record Completeness}{62}{section.4.6}%
-\contentsline {section}{\numberline {4.7}Chapter Summary}{63}{section.4.7}%
-\contentsline {chapter}{\numberline {5}Conclusions and Recommendations}{65}{chapter.5}%
-\contentsline {section}{\numberline {5.1}Summary of Findings}{65}{section.5.1}%
-\contentsline {section}{\numberline {5.2}Conclusions}{66}{section.5.2}%
-\contentsline {section}{\numberline {5.3}Recommendations}{66}{section.5.3}%
-\contentsline {chapter}{References}{69}{chapter*.46}%
-\contentsline {chapter}{Appendix \numberline {A}Signed Approval Sheet}{73}{appendix.1.A}%
-\contentsline {chapter}{Appendix \numberline {B}Technical Schematics, Netlists, and Supplementary Documentation}{75}{appendix.1.B}%
+\contentsline {subsection}{\numberline {4.2.2}Scheduled Feeding Execution Verification}{58}{subsection.4.2.2}%
+\contentsline {section}{\numberline {4.3}Objective 2: Feeder Node Multi-Sensor Calibration and Accuracy}{59}{section.4.3}%
+\contentsline {subsection}{\numberline {4.3.1}Load Cell Calibration and Linearity Evaluation}{59}{subsection.4.3.1}%
+\contentsline {subsection}{\numberline {4.3.2}Ultrasonic Water Level Accuracy and Refill Automation}{60}{subsection.4.3.2}%
+\contentsline {subsection}{\numberline {4.3.3}Air Quality Sensor Calibration and Exposure Response}{65}{subsection.4.3.3}%
+\contentsline {subsubsection}{Sensor Preheating Burn-In and Baseline Stabilization}{65}{section*.46}%
+\contentsline {subsubsection}{Controlled Ammonia Exposure and Threshold Categorization}{65}{section*.49}%
+\contentsline {subsubsection}{Field Validation Across Pen Cleaning and Ventilation Cycles}{66}{section*.52}%
+\contentsline {section}{\numberline {4.4}Objective 3: Central UI, Data Persistence, and System Availability}{68}{section.4.4}%
+\contentsline {subsection}{\numberline {4.4.1}Data Display Latency, 72-Hour System Uptime, and Persistence}{68}{subsection.4.4.1}%
+\contentsline {subsection}{\numberline {4.4.2}User Acceptance Testing (UAT) Survey Framework}{69}{subsection.4.4.2}%
+\contentsline {section}{\numberline {4.5}Objective 4: Multi-Channel Anomaly Alerting and Remote Notification Pipeline}{70}{section.4.5}%
+\contentsline {subsection}{\numberline {4.5.1}Alert Response Accuracy (ARA) Across 20 Induced Anomalies}{70}{subsection.4.5.1}%
+\contentsline {subsection}{\numberline {4.5.2}Remote LoRa-to-GSM Alert Notification Pipeline}{72}{subsection.4.5.2}%
+\contentsline {section}{\numberline {4.6}Operational Impact: Caretaker Labor Optimization and Workflow Efficiency}{73}{section.4.6}%
+\contentsline {chapter}{\numberline {5}Conclusions and Recommendations}{75}{chapter.5}%
+\contentsline {section}{\numberline {5.1}Summary of Findings}{75}{section.5.1}%
+\contentsline {section}{\numberline {5.2}Conclusions}{78}{section.5.2}%
+\contentsline {section}{\numberline {5.3}Recommendations}{79}{section.5.3}%
+\contentsline {subsection}{\numberline {5.3.1}Mechanical and Hardware Infrastructure}{79}{subsection.5.3.1}%
+\contentsline {subsection}{\numberline {5.3.2}Sensing, Firmware, and Edge Intelligence}{80}{subsection.5.3.2}%
+\contentsline {subsection}{\numberline {5.3.3}Software, Actuation, and Cloud Integration}{81}{subsection.5.3.3}%
+\contentsline {chapter}{References}{83}{chapter*.64}%
+\contentsline {chapter}{Appendix \numberline {A}Signed Approval Sheet}{87}{appendix.1.A}%
+\contentsline {chapter}{Appendix \numberline {B}Informed Consent Form}{89}{appendix.1.B}%
+\contentsline {chapter}{Appendix \numberline {C}Project Cost Estimate}{101}{appendix.1.C}%
+\contentsline {chapter}{Appendix \numberline {D}Workplan and Expected Outputs}{105}{appendix.1.D}%
+\contentsline {chapter}{Appendix \numberline {E}Notice of Adviser Acceptance}{107}{appendix.1.E}%
+\contentsline {chapter}{Appendix \numberline {F}Student-Adviser Thesis Counseling Logbook}{109}{appendix.1.F}%
+\contentsline {chapter}{Appendix \numberline {G}Work Breakdown Structure}{113}{appendix.1.G}%
+\contentsline {chapter}{Appendix \numberline {H}Prototype Design and Mechanical Schematics}{115}{appendix.1.H}%
+\contentsline {chapter}{Appendix \numberline {I}User Interface Wireframes}{117}{appendix.1.I}%
+\contentsline {chapter}{Appendix \numberline {J}Project Deliverables and Verification Matrix}{119}{appendix.1.J}%
+\contentsline {chapter}{Appendix \numberline {K}Design Considerations Report}{123}{appendix.1.K}%
+\contentsline {chapter}{Appendix \numberline {L}Project Schedule and Task Monitoring Report}{129}{appendix.1.L}%
+\contentsline {chapter}{Appendix \numberline {M}Project Specifications}{135}{appendix.1.M}%
+\contentsline {chapter}{Appendix \numberline {N}Researchers’ Curriculum Vitae}{141}{appendix.1.N}%
+\contentsline {chapter}{Appendix \numberline {O}Advisers’ Curriculum Vitae}{149}{appendix.1.O}%
