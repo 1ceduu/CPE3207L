@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Standalone & DB-Integrated LoRa-SMS Alert Tester for Raspberry Pi 5
+Standalone & DB-Integrated LoRa-SMS Alert Tester for Raspberry Pi 4 Model B
 CPE3207L Thesis: Integrated Automated Feeding and Watering System
 
 Usage on Raspberry Pi:

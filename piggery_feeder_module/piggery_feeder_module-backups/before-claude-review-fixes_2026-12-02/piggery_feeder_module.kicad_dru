@@ -1,0 +1,11 @@
+(version 1)
+
+# PowerSource1 supply (/5V): never narrower than 0.8 mm
+(rule "PowerSource1 5V min track width"
+	(condition "A.hasNetclass('Power')")
+	(constraint track_width (min 0.8mm)))
+
+# PowerSource2 supply (/12V): never narrower than 1.8 mm
+(rule "PowerSource2 12V min track width"
+	(condition "A.hasNetclass('Motor')")
+	(constraint track_width (min 1.8mm)))

@@ -16,7 +16,6 @@
      - HX711 24-bit ADC + Strain-Gauge Load Cell (Feed remaining in trough in grams)
      - JSN-SR04T / AJ-SR04M Waterproof Ultrasonic Sensor (Water depth % and cm)
      - MQ-135 Gas Sensor (Ammonia / NH3 air quality monitoring)
-     - Manual Hardware Override Push Button (with 10k pulldown on GPIO 15)
 
   3. COMMUNICATION & CONTROL:
      - Built-in, Zero-Dependency RS-485 MODBUS RTU Slave Engine (FC 0x03 & FC 0x06)
@@ -31,12 +30,13 @@
 
   REQUIRED ARDUINO LIBRARY:
   -----------------------------------------------------------------------------------
-  - "HX711 Arduino Library" by Bogdan Necula (Install via Arduino Library Manager)
+  - "HX711" by Rob Tillaart (Install via Arduino Library Manager; provides 4-arg begin(dt, sck, fastProcessor, doReset))
   - NO external Modbus library needed (built directly into this sketch for 100% compatibility)
   ===================================================================================
 */
 
 #include <Arduino.h>
+#include "driver/gpio.h"
 #include "HX711.h"
 #include <Preferences.h>
 
@@ -56,8 +56,7 @@
 #define HX711_SCK_PIN      33   // Load Cell Clock Line
 #define TRIG_PIN           25   // Ultrasonic Trigger
 #define ECHO_PIN           26   // Ultrasonic Echo (via 1k/2k resistor divider)
-#define MQ135_PIN          34   // Ammonia Gas Analog In (via 10k/20k resistor divider)
-#define OVERRIDE_BTN_PIN   15   // Manual Override Button (Active HIGH with 10k pulldown)
+#define MQ135_PIN          34   // Ammonia Gas Analog In (via 1k/2k resistor divider)
 
 // --- RS-485 MODBUS Pins ---
 #define RX2_PIN            16   // MAX485 RO (via 1k/2k resistor divider)
@@ -428,6 +427,16 @@ void setWaterValve(bool open) {
   }
 }
 
+// Core 1 wait that keeps answering RS-485 MODBUS polls (the master gives up after ~350 ms),
+// used instead of long blocking delay() calls inside the refill loop.
+void delayWithModbus(uint32_t ms) {
+  uint32_t t0 = millis();
+  while (millis() - t0 < ms) {
+    processModbusRTU();
+    delay(5);
+  }
+}
+
 bool refillWaterTrough(uint8_t targetPct, bool isAuto) {
   if (actuationInProgress) {
     Serial.println(F("[BUSY] Water refill rejected: another closed-loop action is running."));
@@ -452,17 +461,25 @@ bool refillWaterTrough(uint8_t targetPct, bool isAuto) {
 
   // 1. Measure Initial Water Level
   float distCm = readUltrasonicDistanceCm();
-  float currentPct = 0.0f;
   float span = emptyDistanceCm - fullDistanceCm;
-  if (distCm > 0.0f && span > 0.0f) {
-    currentPct = ((emptyDistanceCm - distCm) / span) * 100.0f;
-    if (currentPct < 0.0f) currentPct = 0.0f;
-    if (currentPct > 100.0f) currentPct = 100.0f;
-  } else {
-    if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(50)) == pdTRUE) {
-      currentPct = shared_water_x10 / 10.0f;
-      xSemaphoreGive(telemetryMutex);
-    }
+  if (distCm <= 0.0f || span <= 0.0f) {
+    cachedDistCm = -1.0f;
+    waterTimeoutLatched = true;
+    Serial.println(F("\n[ERROR] Water refill aborted: invalid initial ultrasonic reading (sensor timeout, disconnected, or blind zone)."));
+    Serial.println(F("        Valve kept CLOSED & AUTO-REFILL PAUSED."));
+    emitTelemetryJson((float)shared_weight_g, cachedWaterPct, cachedDistCm, cachedNh3Ppm, false, false);
+    lastAutoRefillFinishedAt = millis();
+    return false;
+  }
+
+  float currentPct = ((emptyDistanceCm - distCm) / span) * 100.0f;
+  if (currentPct < 0.0f) currentPct = 0.0f;
+  if (currentPct > 100.0f) currentPct = 100.0f;
+  cachedDistCm   = distCm;
+  cachedWaterPct = currentPct;
+  if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
+    shared_water_x10 = (uint16_t)(currentPct * 10.0f);
+    xSemaphoreGive(telemetryMutex);
   }
 
   Serial.println(F("\n======================================================="));
@@ -489,6 +506,7 @@ bool refillWaterTrough(uint8_t targetPct, bool isAuto) {
   float lastProgressPct = currentPct;
   uint32_t lastCheckTime = millis();
   int consecutiveFullCount = 0; // Debounce filter against water splash waves
+  int consecutiveInvalidReads = 0; // Sensor lost / water in the 25 cm blind zone while the valve is open
   bool timedOut = false;
 
   // Immediately notify dashboard that refilling has begun
@@ -499,9 +517,22 @@ bool refillWaterTrough(uint8_t targetPct, bool isAuto) {
     delay(30); // Keep system responsive
 
     if (millis() - lastCheckTime >= 150) {
-      lastCheckTime = millis();
-
       float d = readUltrasonicDistanceCm();
+      lastCheckTime = millis();  // stamp AFTER the (~130-260 ms) read so MODBUS gets serviced between reads
+
+      // Close the valve promptly if the level can no longer be measured (sensor unplugged, or water
+      // risen into the blind zone): 5 invalid reads in a row (~1-1.5 s) instead of the 30 s stall timeout.
+      if (d <= 0.0f) {
+        if (++consecutiveInvalidReads >= 5) {
+          timedOut = true;
+          waterTimeoutLatched = true;
+          Serial.println(F("\n[WATER_FAULT] Ultrasonic level lost during refill (timeout / blind zone). Valve closed & AUTO-REFILL PAUSED."));
+          break;
+        }
+      } else {
+        consecutiveInvalidReads = 0;
+      }
+
       if (d > 0.0f && span > 0.0f) {
         currentPct = ((emptyDistanceCm - d) / span) * 100.0f;
         if (currentPct < 0.0f) currentPct = 0.0f;
@@ -538,15 +569,15 @@ bool refillWaterTrough(uint8_t targetPct, bool isAuto) {
       Serial.println(F(" cm)"));
 
       // STOP CONDITION: Water level reaches target (or d <= fullDistanceCm)
-      if (currentPct >= (float)targetPct || (d > 0.0f && d <= fullDistanceCm)) {
+      if (d > 0.0f && (currentPct >= (float)targetPct || d <= fullDistanceCm)) {
         consecutiveFullCount++;
         if (consecutiveFullCount >= 3) {
           Serial.println(F("\n[REFILL] Potential 100% full detected. Pausing valve for 700ms to let surface ripples settle..."));
           setWaterValve(false); // Temporarily shut valve to kill splashes & surface waves
-          delay(700);           // Allow surface ripples to dissipate
+          delayWithModbus(700); // Allow surface ripples to dissipate (still answering MODBUS polls)
 
           float calmDist = readUltrasonicDistanceCm();
-          float calmPct = currentPct;
+          float calmPct = -1.0f;
           if (calmDist > 0.0f && span > 0.0f) {
             calmPct = ((emptyDistanceCm - calmDist) / span) * 100.0f;
             if (calmPct < 0.0f) calmPct = 0.0f;
@@ -554,14 +585,23 @@ bool refillWaterTrough(uint8_t targetPct, bool isAuto) {
           }
 
           Serial.print(F("[REFILL VERIFICATION] Calm Surface Level: "));
-          Serial.print(calmPct, 1);
-          Serial.print(F(" % (Dist: "));
-          Serial.print(calmDist, 1);
-          Serial.println(F(" cm)"));
+          if (calmDist > 0.0f) {
+            Serial.print(calmPct, 1);
+            Serial.print(F(" % (Dist: "));
+            Serial.print(calmDist, 1);
+            Serial.println(F(" cm)"));
+          } else {
+            Serial.println(F("INVALID (sensor timeout / blind zone)"));
+          }
 
-          if (calmPct >= (float)targetPct || (calmDist > 0.0f && calmDist <= fullDistanceCm)) {
+          if (calmDist > 0.0f && (calmPct >= (float)targetPct || calmDist <= fullDistanceCm)) {
             Serial.println(F("[SUCCESS] Confirmed 100% FULL on calm water surface! Refill completed."));
             currentPct = calmPct;
+            break;
+          } else if (calmDist <= 0.0f) {
+            Serial.println(F("[ERROR] Calm-surface verification failed: invalid ultrasonic reading. Valve kept CLOSED & AUTO-REFILL PAUSED."));
+            timedOut = true;
+            waterTimeoutLatched = true;
             break;
           } else {
             Serial.println(F("[REFILL] False splash / ripple detected! Resuming water refill..."));
@@ -601,7 +641,7 @@ bool refillWaterTrough(uint8_t targetPct, bool isAuto) {
   setWaterValve(false);
 
   // 5. Final Confirmation Reading
-  delay(300);
+  delayWithModbus(300);
   float finalDist = readUltrasonicDistanceCm();
   float finalPct = currentPct;
   if (finalDist > 0.0f && span > 0.0f) {
@@ -647,8 +687,10 @@ void checkAutoRefill() {
   lastThreshCheck = millis();
 
   float currentWaterPct = 0.0f;
+  float currentDistCm = -1.0f;
   if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(20)) == pdTRUE) {
     currentWaterPct = shared_water_x10 / 10.0f;
+    currentDistCm   = cachedDistCm;
     xSemaphoreGive(telemetryMutex);
   } else {
     return;
@@ -658,13 +700,13 @@ void checkAutoRefill() {
   // Only auto-recover if the caretaker manually refilled the trough/tank above threshold + 3% hysteresis.
   if (waterTimeoutLatched) {
     consecutiveLowWaterCount = 0;
-    if (currentWaterPct >= (float)autoRefillThresholdPct + 3.0f) {
+    if (currentDistCm > 0.0f && currentWaterPct >= (float)autoRefillThresholdPct + 3.0f) {
       consecutiveWaterRecoverCnt++;
       if (consecutiveWaterRecoverCnt >= 3) {
         waterTimeoutLatched = false;
         consecutiveWaterRecoverCnt = 0;
         Serial.println(F("[FAULT_RESTORED] WATER - Water level recovered above threshold. Auto-refill resumed."));
-        emitTelemetryJson((float)shared_weight_g, currentWaterPct, cachedDistCm, cachedNh3Ppm, false, false);
+        emitTelemetryJson((float)shared_weight_g, currentWaterPct, currentDistCm, cachedNh3Ppm, false, false);
       }
     } else {
       consecutiveWaterRecoverCnt = 0;
@@ -678,8 +720,9 @@ void checkAutoRefill() {
     return;
   }
 
-  // Check if water level is below threshold (ignoring 0.0% if sensor invalid/unreachable)
-  if (currentWaterPct > 0.0f && currentWaterPct < (float)autoRefillThresholdPct) {
+  // Check if water level is below threshold (require valid cached distance > 0 so a genuinely
+  // empty 0.0% trough triggers auto-refill while a dead/disconnected sensor does not)
+  if (currentDistCm > 0.0f && currentWaterPct < (float)autoRefillThresholdPct) {
     consecutiveLowWaterCount++;
     // Require 3 consecutive low readings (~1.5s) to filter out surface sloshing / momentary dips
     if (consecutiveLowWaterCount >= 3) {
@@ -1108,26 +1151,38 @@ void updateActuatorTimers() {
 
 float readUltrasonicDistanceCm() {
   SensorLock lock;
+  static uint32_t lastTriggerMs = 0;
+  static bool hasTriggered = false;
   float samples[3];
   int validCount = 0;
 
   for (int i = 0; i < 3; i++) {
+    // Enforce >= 65 ms from one trigger to the next (JSN-SR04T requires >= 60 ms between triggers)
+    if (hasTriggered) {
+      uint32_t elapsed = millis() - lastTriggerMs;
+      while (elapsed < 65) {
+        delay(65 - elapsed);
+        elapsed = millis() - lastTriggerMs;
+      }
+    }
+
     digitalWrite(TRIG_PIN, LOW);
     delayMicroseconds(2);
+    lastTriggerMs = millis();
+    hasTriggered = true;
     digitalWrite(TRIG_PIN, HIGH);
-    delayMicroseconds(20);
+    delayMicroseconds(30);
     digitalWrite(TRIG_PIN, LOW);
 
-    // 30,000us timeout allows up to ~5m range and prevents premature timeouts
-    long durationUs = pulseIn(ECHO_PIN, HIGH, 30000);
+    // 65,000 us timeout covers JSN-SR04T no-target Echo pulse (up to ~60 ms)
+    long durationUs = pulseIn(ECHO_PIN, HIGH, 65000);
     if (durationUs > 0) {
       float d = (durationUs * SOUND_SPEED) / 2.0f;
-      // Filter out-of-range sensor artifacts
-      if (d >= 15.0f && d <= 450.0f) {
+      // Filter out-of-range sensor artifacts (JSN-SR04T blind zone is 25 cm)
+      if (d >= 25.0f && d <= 450.0f) {
         samples[validCount++] = d;
       }
     }
-    if (i < 2) delay(30); // 30ms settle time between pings to prevent acoustic echo bleed
   }
 
   if (validCount == 0) return -1.0f;
@@ -1226,16 +1281,13 @@ void updateSensors() {
     if (distCm > 0.0f) {
       consecutiveTimeouts = 0;
       lastValidDistCm = distCm;
-      cachedDistCm = distCm;
     } else {
       consecutiveTimeouts++;
       // Tolerate up to 3 momentary glitches (1.5s) using last valid reading before reporting fault
       if (consecutiveTimeouts <= 3 && lastValidDistCm > 0.0f) {
         distCm = lastValidDistCm;
-        cachedDistCm = distCm;
       } else {
-        // Genuine sensor failure / timeout / blind zone (<15cm) - do NOT freeze at stale reading
-        cachedDistCm = -1.0f;
+        // Genuine sensor failure / timeout / blind zone (<25cm) - do NOT freeze at stale reading
         distCm = -1.0f;
       }
     }
@@ -1259,12 +1311,16 @@ void updateSensors() {
     } else {
       smoothedWaterPct = -1.0f;
     }
-    cachedWaterPct = waterPct;
 
-    // Safely update shared water level for MODBUS RTU
+    // Safely update shared water level & cached distance together for MODBUS RTU and checkAutoRefill()
     if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-      shared_water_x10 = (uint16_t)(cachedWaterPct * 10.0f);
+      cachedDistCm     = distCm;
+      cachedWaterPct   = waterPct;
+      shared_water_x10 = (uint16_t)(waterPct * 10.0f);
       xSemaphoreGive(telemetryMutex);
+    } else {
+      cachedDistCm     = distCm;
+      cachedWaterPct   = waterPct;
     }
 
     // Read MQ-135 Ammonia Gas Sensor
@@ -1279,8 +1335,7 @@ void updateSensors() {
 }
 
 void updateGasSensor() {
-  int rawAdc = analogRead(MQ135_PIN);
-  float pinVolts = rawAdc * (3.3f / 4095.0f);
+  float pinVolts = analogReadMilliVolts(MQ135_PIN) / 1000.0f;
   cachedNh3Ppm = pinVolts * 1.5f * 10.0f;
 
   if (xSemaphoreTake(telemetryMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
@@ -1328,6 +1383,12 @@ void rs485Transmit(const uint8_t *buf, uint8_t len) {
   Serial2.flush();
   delayMicroseconds(100);
   digitalWrite(DE_RE_PIN, LOW);
+  delayMicroseconds(50);
+  // Discard the break/garbage byte(s) latched while MAX485 RO was tri-stated into the 1k/2k divider.
+  // flush(false) = uart_flush_input(): clears BOTH the hardware RX FIFO and the ring buffer, so a byte
+  // still waiting for the RX-FIFO timeout cannot slip through. The master's next frame starts well after
+  // this point (>= 3.5-char silence), so no real request is discarded.
+  Serial2.flush(false);
 }
 
 void sendModbusException(uint8_t funcCode, uint8_t exCode) {
@@ -1640,7 +1701,7 @@ void processSerialCommand(String cmd) {
     if (secondSpace > firstSpace) {
       float eDist = cmd.substring(firstSpace + 1, secondSpace).toFloat();
       float fDist = cmd.substring(secondSpace + 1).toFloat();
-      if (eDist > fDist && fDist >= 15.0f && eDist < 450.0f) {
+      if (eDist > fDist && fDist >= 25.0f && eDist < 450.0f) {
         emptyDistanceCm = eDist;
         fullDistanceCm  = fDist;
         Serial.println(F("-------------------------------------------------------"));
@@ -1650,7 +1711,7 @@ void processSerialCommand(String cmd) {
         Serial.print(F("  Total Working Span    : ")); Serial.print(emptyDistanceCm - fullDistanceCm, 1); Serial.println(F(" cm"));
         Serial.println(F("-------------------------------------------------------"));
       } else {
-        Serial.println(F("[ERROR] Invalid distances. Ensure Empty > Full and Full >= 15 cm."));
+        Serial.println(F("[ERROR] Invalid distances. Ensure Empty > Full and Full >= 25 cm."));
       }
     } else {
       Serial.println(F("[ERROR] Usage: WATER_CAL <empty_cm> <full_cm> (e.g. 'WATER_CAL 66.0 44.2')"));
@@ -1903,6 +1964,36 @@ void processSerialCommand(String cmd) {
 // ===================================================================================
 
 void setup() {
+  // 1. Preload Safe Default Levels FIRST, then switch pins to OUTPUT
+  //    (prevents active-LOW relay / DRV8825 enable glitches on boot).
+  //    NOTE: on arduino-esp32 3.x, digitalWrite() is ignored until pinMode() has
+  //    claimed the pin, so the output latch is preloaded with ESP-IDF
+  //    gpio_set_level(), which works before the pin is configured.
+  gpio_set_level((gpio_num_t)STEP_PIN, 0);
+  gpio_set_level((gpio_num_t)DIR_PIN, 1);
+  gpio_set_level((gpio_num_t)ENABLE_PIN, 1);                         // Active LOW: HIGH = Driver Idle/Disabled
+  gpio_set_level((gpio_num_t)RELAY_FEED_PIN, RELAY_VALVE_CLOSED);    // Active LOW: HIGH = Valve Closed
+  gpio_set_level((gpio_num_t)RELAY_WATER_PIN, RELAY_VALVE_CLOSED);   // Active LOW: HIGH = Valve Closed
+  gpio_set_level((gpio_num_t)DE_RE_PIN, 0);                          // MAX485 Default to Receive mode
+  gpio_set_level((gpio_num_t)TRIG_PIN, 0);                           // Ultrasonic Trigger idle LOW
+
+  pinMode(STEP_PIN, OUTPUT);
+  pinMode(DIR_PIN, OUTPUT);
+  pinMode(ENABLE_PIN, OUTPUT);
+  pinMode(RELAY_FEED_PIN, OUTPUT);
+  pinMode(RELAY_WATER_PIN, OUTPUT);
+  pinMode(DE_RE_PIN, OUTPUT);
+  pinMode(TRIG_PIN, OUTPUT);
+
+  // Re-assert through the Arduino API now that the pins are claimed as GPIO outputs
+  digitalWrite(STEP_PIN, LOW);
+  digitalWrite(DIR_PIN, HIGH);
+  digitalWrite(ENABLE_PIN, HIGH);
+  digitalWrite(RELAY_FEED_PIN, RELAY_VALVE_CLOSED);
+  digitalWrite(RELAY_WATER_PIN, RELAY_VALVE_CLOSED);
+  digitalWrite(DE_RE_PIN, LOW);
+  digitalWrite(TRIG_PIN, LOW);
+
   Serial.begin(115200);
   Serial.setTimeout(50); // readString() returns 50ms after the last byte (default 1000ms would stall MODBUS)
   delay(300);
@@ -1915,24 +2006,13 @@ void setup() {
   Serial.println(F("       CPE3207L FEEDER NODE - ONLINE                   "));
   Serial.println(F("======================================================="));
 
-  // 1. Initialize Actuator Pins to Safe Default State
-  pinMode(STEP_PIN, OUTPUT);
-  pinMode(DIR_PIN, OUTPUT);
-  pinMode(ENABLE_PIN, OUTPUT);
-  pinMode(RELAY_FEED_PIN, OUTPUT);
-  pinMode(RELAY_WATER_PIN, OUTPUT);
-
-  digitalWrite(STEP_PIN, LOW);
-  digitalWrite(DIR_PIN, HIGH);
-  digitalWrite(ENABLE_PIN, HIGH);                     // Active LOW: HIGH = Driver Idle/Disabled (Cuts chopper PWM noise & eliminates holding coil heat)
-  digitalWrite(RELAY_FEED_PIN, RELAY_VALVE_CLOSED);   // Active LOW: HIGH = Valve Closed
-  digitalWrite(RELAY_WATER_PIN, RELAY_VALVE_CLOSED);  // Active LOW: HIGH = Valve Closed
-
-  // 2. Initialize Sensor Pins (with internal pulldowns for safe disconnected bench testing)
-  pinMode(TRIG_PIN, OUTPUT);
-  pinMode(ECHO_PIN, INPUT_PULLDOWN);
-  pinMode(MQ135_PIN, INPUT);
-  pinMode(OVERRIDE_BTN_PIN, INPUT_PULLDOWN);
+  // 2. Initialize Sensor Pins & ADC
+  pinMode(ECHO_PIN, INPUT);                           // External 1k/2k divider already pulls down
+  // GPIO34 (MQ-135) is left unclaimed: pinMode(INPUT) would register it as a digital GPIO and make
+  // analogSetPinAttenuation() fail on arduino-esp32 3.x. Set the global ADC defaults instead; the first
+  // analogReadMilliVolts() call configures the pin as an ADC channel with these settings.
+  analogReadResolution(12);
+  analogSetAttenuation(ADC_11db);                     // 0-3.1 V usable range (divider max ~3.33 V)
   pinMode(HX711_SCK_PIN, OUTPUT);
   pinMode(HX711_DT_PIN, INPUT_PULLUP);
   digitalWrite(HX711_SCK_PIN, LOW);
@@ -1967,10 +2047,8 @@ void setup() {
     Serial.println(F("[HX711] Notice: Load cell settling (will auto-tare on first reading)."));
   }
 
-  // 3. Initialize RS-485 MAX485 UART2 & Direction Pin
+  // 3. Initialize RS-485 MAX485 UART2 (DE_RE_PIN already initialized LOW above)
   Serial2.begin(MODBUS_BAUD_RATE, SERIAL_8N1, RX2_PIN, TX2_PIN);
-  pinMode(DE_RE_PIN, OUTPUT);
-  digitalWrite(DE_RE_PIN, LOW); // Default to Receive mode
 
   printHelpMenu();
   Serial.println(F("[SYSTEM] Feeder Node Initialized. Actuators Ready."));
@@ -2012,23 +2090,7 @@ void loop() {
   // 4. Automated Water Refill Monitoring (Threshold Check)
   checkAutoRefill();
 
-  // 5. Check Hardware Manual Override Button (GPIO 15): one 100g dispense per press,
-  //    edge-triggered with a 500ms lockout instead of a blocking delay()
-  static bool     lastBtnState = false;
-  static uint32_t lastBtnPressMs = 0;
-  bool btnState = (digitalRead(OVERRIDE_BTN_PIN) == HIGH);
-  if (btnState && !lastBtnState && (millis() - lastBtnPressMs >= 500)) {
-    lastBtnPressMs = millis();
-    if (actuationBusy()) {
-      Serial.println(F("[BUTTON] Override ignored: a dispense/refill is already in progress."));
-    } else {
-      Serial.println(F("[BUTTON] Hardware Override Button Pressed -> Pulsing 100g Feed!"));
-      pendingDispenseGrams = 100;
-    }
-  }
-  lastBtnState = btnState;
-
-  // 6. Handle Incoming Serial Diagnostic Commands from USB
+  // 5. Handle Incoming Serial Diagnostic Commands from USB
   if (Serial.available() > 0) {
     String cmd = Serial.readString();
     cmd.trim();

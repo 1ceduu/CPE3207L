@@ -1,0 +1,21 @@
+(version 1)
+
+# 5V / 3V3 / ESP_5V supply rails: never narrower than 0.8 mm
+(rule "Power rail min track width"
+	(condition "A.hasNetclass('Power')")
+	(constraint track_width (min 0.8mm)))
+
+# 12V stepper supply (VMOT): never narrower than 1.8 mm
+(rule "12V min track width"
+	(condition "A.hasNetclass('Motor')")
+	(constraint track_width (min 1.8mm)))
+
+# DRV8825 coil outputs (up to ~2 A per phase): never narrower than 1.0 mm
+(rule "Motor phase min track width"
+	(condition "A.hasNetclass('MotorPhase')")
+	(constraint track_width (min 1.0mm)))
+
+# Ground traces (pours on both layers carry most of the return current)
+(rule "Ground min track width"
+	(condition "A.hasNetclass('Ground')")
+	(constraint track_width (min 0.6mm)))

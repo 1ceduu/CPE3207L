@@ -99,7 +99,7 @@ _last_flush_time = 0.0
 class SX1278Tx:
     """
     Lightweight SPI0 driver for the Ai-Thinker Ra-02 (SX1278) 433 MHz LoRa module
-    on Raspberry Pi 5. Configured to match the ESP32 LoRa-GSM Gateway parameters:
+    on Raspberry Pi 4 Model B. Configured to match the ESP32 LoRa-GSM Gateway parameters:
     433.0 MHz, SF7, BW 125 kHz, CR 4/5, Sync Word 0x12, CRC On.
     """
     def __init__(self, bus=LORA_SPI_BUS, device=LORA_SPI_DEV):

@@ -1,6 +1,6 @@
 HARDWARE DESIGN PACKAGE
 Integrated Automated Feeding & Watering System with Centralized Data Monitoring
-(Raspberry Pi 5 MODBUS master  +  3x ESP32 feeder nodes  +  LoRa/GSM gateway)
+(Raspberry Pi 4 Model B MODBUS master  +  3x ESP32 feeder nodes  +  LoRa/GSM gateway)
 
 Sources: TimTissis.pdf (thesis manuscript) and hardware_connections_layout.md.
 
@@ -8,7 +8,7 @@ CONTENTS
   Hardware_Design_Reference.pdf   Single compiled reference (cover, 4 diagrams, pin tables, rules)
   01_system_block_diagram.svg     Top-level topology (editable vector)
   02_feeder_node_schematic.svg    ESP32 node wiring (editable vector)
-  03_central_unit_schematic.svg   Raspberry Pi 5 wiring (editable vector)
+  03_central_unit_schematic.svg   Raspberry Pi 4 Model B wiring (editable vector)
   04_power_and_driver_detail.svg  Power rails, star ground, RS-485 term, MOSFET driver
   *.png                           High-res raster of each diagram
   feeder_node.net                 KiCad-format netlist (feeder node) - 29 parts, 35 nets

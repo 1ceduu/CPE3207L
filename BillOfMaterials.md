@@ -12,7 +12,7 @@
 > **SIM800L is NOT recommended in 2026.** Globe and Smart are actively sunsetting 2G networks in the Philippines. The SIM800L is 2G-only and may fail to register or send SMS in many areas. **Use the A7670C or Air780E (4G LTE Cat-1) instead** — same AT command set, minimal code changes.
 
 > [!WARNING]
-> **Raspberry Pi prices have risen significantly.** The Pi 5 (4GB) is now ~₱5,915 at Circuitrocks. If budget is tight, the **Orange Pi 3B (4GB)** at ~₱2,500–₱3,500 is a practical alternative that runs Python, Flask, and SQLite with full touchscreen support.
+> **Raspberry Pi 4 Model B pricing and stock fluctuate across Philippine resellers.** Verify current pricing and availability at Circuitrocks, MakerLab, or Lazada/Shopee before purchasing, and enter the actual purchase prices in the Compute & Control table below.
 
 > [!IMPORTANT]
 > **Cebu physical stores (Bitstoc, Teknica, Manalili St.)** will cover basic hardware (wire, terminal blocks, soldering supplies) but **NOT** specialized IoT modules. Plan to order online **2–3 weeks** before your build date. Previously listed stores (Robot Garden, Handywave, Electrotek, CNC Tech, Hi-Precision, Imelda Electronics) were **not verified** as active electronics component retailers.
@@ -26,10 +26,8 @@
 | # | Component | Recommended Model | Qty | Unit Price | Subtotal | Where to Buy |
 |---|---|---|---|---|---|---|
 | 1 | **ESP32 Dev Board** | ESP32-WROOM-32 (38-pin, USB-C) | ×4 | ₱150 | ₱600 | Shopee PH, MakerLab Electronics |
-| 2 | **Central Controller SBC** | Raspberry Pi 5 (4GB) *(see alt below)* | ×1 | ₱5,915 | ₱5,915 | Circuitrocks (circuit.rocks / Lazada) |
-| 2a | **Pi 5 Accessories** | Official 27W PSU + Active Cooler + 32GB microSD | ×1 set | ₱1,200 | ₱1,200 | Circuitrocks, Shopee PH |
-
-> 💡 **Orange Pi 3B (4GB) Alternative:** ~₱2,500–₱3,500 on Shopee/Lazada. Runs Armbian Debian + Python 3 + Flask + SQLite. Saves ₱2,000–₱3,000 vs. Pi 5. Requires a **5V/3A USB-C or barrel-jack power supply** instead of the Pi 27W PSU.
+| 2 | **Central Controller SBC** | Raspberry Pi 4 Model B | ×1 | TBD *(enter actual purchase price)* | TBD *(enter actual purchase price)* | Circuitrocks (circuit.rocks / Lazada) |
+| 2a | **Pi 4 Model B Accessories** | Official 15W USB-C PSU + heatsink/fan case + 32GB microSD | ×1 set | TBD *(enter actual purchase price)* | TBD *(enter actual purchase price)* | Circuitrocks, Shopee PH |
 
 ---
 
@@ -39,7 +37,7 @@
 |---|---|---|---|---|---|---|
 | 3 | **7" Touchscreen** | 7" HDMI Capacitive IPS (1024×600), USB touch | ×1 | ₱2,500 | ₱2,500 | Shopee PH, Lazada PH |
 
-> ⚠️ Use HDMI + USB type (not DSI ribbon) for compatibility with both Pi and Orange Pi alternatives.
+> ⚠️ Note: Raspberry Pi 4 Model B uses micro-HDMI video outputs; ensure a micro-HDMI to HDMI cable/adapter is included if using an HDMI + USB touch display.
 
 ---
 
@@ -51,7 +49,6 @@
 | 5 | **HX711 ADC Module** | HX711 24-bit sigma-delta amplifier | ×3 | ₱65 | ₱195 | Shopee PH, Lazada PH |
 | 6 | **Waterproof Ultrasonic Sensor** | JSN-SR04T v2.0 (IP67 probe, 25–450 cm) | ×3 | ₱300 | ₱900 | Shopee PH, Circuitrocks |
 | 7 | **Gas Sensor** | MQ-135 module (analog + digital output) | ×3 | ₱70 | ₱210 | Shopee PH, MakerLab Electronics |
-| 13 | **Water Flow Sensor** | YF-S201 Hall-effect (1–30 L/min, 1/2" BSP) | ×1 | ₱100 | ₱100 | Shopee PH, Lazada PH |
 
 > 💡 **Load Cell tip:** Many Shopee listings sell the 10kg load cell + HX711 as a bundle for ₱100–₱170 — better value than buying separately.
 
@@ -67,7 +64,7 @@
 | 9 | **Stepper Driver** | DRV8825 *(preferred over A4988)* | ×3 | ₱90 | ₱270 | Shopee PH, Lazada PH |
 | 11 | **Feed Gate Solenoid** | 12V DC push-pull solenoid (5–10N, 10–15mm stroke) | ×3 | ₱200 | ₱600 | Shopee PH, Lazada PH |
 | 12 | **Water Solenoid Valve** | 12V DC solenoid valve, 1/2" NPT, Normally Closed, plastic body | ×3 | ₱250 | ₱750 | Shopee PH, Lazada PH |
-| 18 | **Servo Motor (Lid)** | MG90S metal gear servo *(not SG90)* | ×1 | ₱150 | ₱150 | Shopee PH, MakerLab Electronics |
+| 21 | **2-Channel 5V Relay Module** | Optocoupler-isolated, active-LOW inputs (drives feed-gate solenoid & water valve) | ×3 | TBD *(enter actual purchase price)* | TBD *(enter actual purchase price)* | Shopee PH, Lazada PH, MakerLab Electronics |
 
 > 💡 **DRV8825 over A4988:** Handles up to 2.2A, supports 1/32 microstepping for smoother auger motion, better thermal performance — only ~₱20–₱50 more. **Always add a 100µF capacitor across VCC motor pins** to prevent voltage spikes from damaging the driver.
 
@@ -118,6 +115,15 @@
 
 ---
 
+### 🧩 Feeder Module PCB
+
+| # | Component | Spec | Qty | Unit Price | Subtotal | Where to Buy |
+|---|---|---|---|---|---|---|
+| 22 | **Feeder Module PCB** | Custom 2-layer PCB, 130×70 mm (KiCad project `piggery_feeder_module`) | ×3 | TBD *(enter actual purchase price)* | TBD *(enter actual purchase price)* | JLCPCB / PCBWay / local PCB fabricator |
+| 23 | **Feeder PCB Passives (per board)** | 1/4 W through-hole resistors: 1kΩ ×3, 2kΩ ×3, 10kΩ ×2, 820Ω ×1; aluminium electrolytic capacitor: 100µF 25V ×1 | ×3 sets | TBD *(enter actual purchase price)* | TBD *(enter actual purchase price)* | Teknica, Bitstoc, Shopee PH |
+
+---
+
 ### 📦 Enclosures & Environmental Protection
 
 | # | Component | Spec | Qty | Unit Price | Subtotal |
@@ -135,29 +141,23 @@
 
 ## 💰 Total Budget Summary
 
-### Option A: With Raspberry Pi 5
+> [!NOTE]
+> **Totals below EXCLUDE items marked `TBD`** (Raspberry Pi 4 Model B, Pi 4 Model B accessories, 2-Channel 5V Relay Modules ×3, custom Feeder Module PCBs ×3, and Feeder PCB passives ×3 sets). Add their actual purchase prices once finalized.
 
-| Category | Subtotal |
+| Category | Subtotal (excl. TBD) |
 |---|---|
-| Compute (ESP32 ×4 + Pi 5 + accessories) | ₱7,715 |
+| Compute (ESP32 ×4 + Pi 4 Model B & accessories TBD) | ₱600 |
 | Display (7" touchscreen) | ₱2,500 |
-| Sensing (load cells, HX711, ultrasonic, MQ-135, flow) | ₱1,705 |
-| Actuation (steppers, drivers, solenoids, servo) | ₱2,780 |
+| Sensing (load cells, HX711, ultrasonic, MQ-135) | ₱1,605 |
+| Actuation (steppers, drivers, solenoids, relay modules TBD) | ₱2,880 |
 | Communication (RS-485, LoRa, 4G module) | ₱1,525 |
 | Power (SMPS, buck converters) | ₱1,000 |
 | Misc & Prototyping | ₱790 |
+| Feeder Module PCB (custom PCBs ×3, passives ×3 sets) | TBD |
 | Enclosures & Protection | ₱1,750 |
-| **Subtotal** | **₱19,765** |
-| Contingency / Shipping / Spares (+10%) | ₱1,977 |
-| **GRAND TOTAL (Pi 5)** | **~₱21,000–₱22,000** |
-
-### Option B: With Orange Pi 3B (Budget-Conscious)
-
-| Swap | Savings |
-|---|---|
-| Orange Pi 3B (4GB) ~₱3,000 instead of Pi 5 ₱5,915 | Save ~₱2,900 |
-| Generic 5V/3A USB-C PSU ~₱250 instead of Pi 27W PSU ~₱800 | Save ~₱550 |
-| **Revised Grand Total** | **~₱17,500–₱18,500** |
+| **Subtotal (excl. TBD items)** | **₱12,650** |
+| Contingency / Shipping / Spares (+10%) | ₱1,265 |
+| **GRAND TOTAL (excl. TBD items)** | **₱13,915** |
 
 ---
 
@@ -180,23 +180,21 @@
 | Component | Search Term |
 |---|---|
 | ESP32 Dev Board | `ESP32 WROOM 32 dev board` |
-| Raspberry Pi 5 | `Raspberry Pi 5 4GB` (Circuitrocks on Lazada) |
-| Orange Pi 3B | `Orange Pi 3B 4GB` |
+| Raspberry Pi 4 Model B | `Raspberry Pi 4 Model B` (Circuitrocks on Lazada) |
 | 7" Touchscreen | `7 inch HDMI touchscreen monitor capacitive` |
 | Load Cell + HX711 | `10kg load cell HX711 kit` |
 | Ultrasonic Waterproof | `JSN-SR04T waterproof ultrasonic` |
 | Gas Sensor | `MQ-135 gas sensor module` |
 | Stepper Motor | `NEMA 17 stepper motor 17HS4401` |
 | Stepper Driver | `DRV8825 stepper driver module` |
+| 2-Channel Relay Module | `2 channel 5V relay module optocoupler active low` |
 | RS-485 | `MAX485 RS485 TTL module` |
 | Feed Solenoid | `12V push pull solenoid` |
 | Water Valve | `12V solenoid valve 1/2 normally closed` |
-| Flow Sensor | `YF-S201 water flow sensor` |
 | LoRa Module | `Ra-02 SX1278 LoRa 433MHz` |
 | 4G GSM Module | `A7670C 4G LTE module` or `Air780E` |
 | 12V Power Supply | `12V 10A switching power supply CCTV` |
 | Buck Converter | `LM2596 step down buck converter` |
-| Servo | `MG90S metal gear servo` |
 | IP65 Box | `IP65 project box waterproof enclosure ABS` |
 | Cable Glands | `PG7 PG9 cable gland nylon` |
 
@@ -217,7 +215,7 @@
 
 ### Power System Best Practices
 - Add **100µF capacitor** across DRV8825 motor power pins (prevents back-EMF damage)
-- Add **flyback diodes** or **TVS diodes** on solenoid driver outputs
+- Place a **flyback diode (1N4007)** across each **12 V solenoid coil** because the relay contacts switch inductive loads
 - Keep high-current motor wiring physically separated from sensor/MCU signal wiring
 - Run **separate 12V rails** for motors/solenoids vs. logic circuitry
 
